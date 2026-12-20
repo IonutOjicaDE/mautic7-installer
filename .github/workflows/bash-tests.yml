@@ -22,3 +22,6 @@ jobs:
           sudo bash tests/test-group-a.sh
           sudo bash tests/test-group-b.sh
           sudo bash tests/test-group-c.sh
+
+          sudo bash tests/test-group-e.sh
+          sudo bash tests/test-group-f.sh

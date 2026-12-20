@@ -1,4 +1,9 @@
 # Changelog
+## 0.8.0 - Group F
+- Group F: security, health/initial backup, narrow cleanup, redacted summary/public gate, optional encrypted S/MIME credential email over SES.
+- Email uses fail-closed intent/receipt markers; no automatic retry after ambiguous outcome.
+- Static checks only; no live installation or SES delivery tests.
+
 ## v0.7.0 – Group E
 - Added six systemd-based operation/maintenance modules and non-mutating contract tests.
 - One email and one hit worker; no failed queue replay or parallel filesystem supervisor.

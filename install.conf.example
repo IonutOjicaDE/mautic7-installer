@@ -13,11 +13,15 @@ SSH_PORT=22
 SSH_KEY_ACCESS_CONFIRMED=no
 # Required before first Sury keyring install; obtain and verify independently.
 SURY_KEYRING_SHA256=
+# Enable SES/SNS for the default first-install profile; provide secrets separately.
 ENABLE_SES=yes
 ENABLE_SNS=yes
 SES_REGION=eu-central-1
 SES_RATE_LIMIT=12
 ENABLE_ADMINER=no
+# When enabled, install a recipient S/MIME certificate (root:root 0600) at:
+# /etc/mautic-installer/instances/INSTANCE_ID/recipient-cert.pem
+# The recipient must possess the matching private key outside this VPS.
 SEND_PASSWORD_EMAIL=no
 EMAIL_RECIPIENT=admin@example.com
 BACKUP_TARGET=local

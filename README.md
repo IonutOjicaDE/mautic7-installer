@@ -58,3 +58,5 @@ See [architecture](docs/ARCHITECTURE.md), [module contracts](docs/MODULES.md), [
 
 ## Group E (v0.7.0)
 Systemd workers/timers, local backups, logrotate, monitoring and security upgrades. See [docs/GROUP-E.md](docs/GROUP-E.md). Not yet integration-tested.
+
+Group F finalization and encrypted credential delivery: see [docs/FINALIZATION.md](docs/FINALIZATION.md).
