@@ -55,3 +55,6 @@ Default action is full installation; it is deliberately blocked until required m
 In a disposable Linux environment as root: `bash tests/smoke.sh`, `bash tests/test-orchestrator.sh`, `bash tests/test-group-a.sh`, `bash tests/test-group-b.sh`, and `bash tests/test-group-c.sh`. No provisioning: tests use private temporary directories, fake modules or simulated host probes and mocked package/service/network/firewall/DB/ACME operations. Group C tests use real ZIP fixtures, permissions, certificate generation and optional actual Nginx syntax/PHP bridge checks. CI workflow is provided but has not run on GitHub.
 
 See [architecture](docs/ARCHITECTURE.md), [module contracts](docs/MODULES.md), [roadmap](docs/ROADMAP.md), [library API](lib/README.md). References: [Mautic 4](https://github.com/IonutOjicaDE/mautic4-installer), [Mautic 5](https://github.com/IonutOjicaDE/mautic5-installer), [application fork](https://github.com/IonutOjicaDE/mautic).
+
+## Group E (v0.7.0)
+Systemd workers/timers, local backups, logrotate, monitoring and security upgrades. See [docs/GROUP-E.md](docs/GROUP-E.md). Not yet integration-tested.

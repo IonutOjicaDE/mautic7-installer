@@ -1,4 +1,9 @@
 # Changelog
+## v0.7.0 – Group E
+- Added six systemd-based operation/maintenance modules and non-mutating contract tests.
+- One email and one hit worker; no failed queue replay or parallel filesystem supervisor.
+- Added daily local backup and local health probe helpers.
+
 ## [0.6.0] - Group D
 - Add modules, pinned plugin registry, filesystem Messenger DSN, SES/SNS configuration and rate policy checks.
 - Enable Filesystem Queue from first install; set example SES/SNS profile enabled.
