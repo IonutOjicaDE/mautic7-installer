@@ -1,0 +1,19 @@
+# Copy to a root-owned 0600 file in a 0700 directory. Literal KEY=value only.
+INSTANCE_ID=demo
+DOMAIN=m.example.com
+TIMEZONE=Europe/Berlin
+PHP_VERSION=8.5
+MAUTIC_VERSION=7.2.4-security.1
+# Replace both placeholders with independently verified release information.
+ARTIFACT_URL=https://example.com/mautic.zip
+ARTIFACT_SHA256=REPLACE_WITH_VERIFIED_SHA256
+TLS_MODE=production
+SSH_PORT=22
+ENABLE_SES=no
+ENABLE_SNS=no
+SES_REGION=eu-central-1
+SES_RATE_LIMIT=12
+ENABLE_ADMINER=no
+SEND_PASSWORD_EMAIL=no
+EMAIL_RECIPIENT=admin@example.com
+BACKUP_TARGET=local
