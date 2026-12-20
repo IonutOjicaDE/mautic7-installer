@@ -12,6 +12,7 @@ Source `lib/module.sh` from executable modules; it imports the other libraries. 
 | state.sh | `mi_state_init DIR`, `mi_state_mark_verified DIR ID`, `mi_state_status DIR ID`, `mi_state_invalidate DIR ID` |
 | secrets.sh | `mi_secret_generate DIR NAME [BYTES]`, `mi_secret_create DIR NAME` (stdin), `mi_secret_get DIR NAME` (stdout) |
 | module.sh | `mi_module_main ID "$@"` |
+| group-a.sh | Internal group-A host/config/secret checks; see `docs/MODULES.md` |
 
 `MI_CONFIG` contains literal non-secret data. The example is a draft schema; extend the allowlist and validators when module-specific contracts are approved. Do not source config or build shell command strings from values. `BACKUP_TARGET` accepts only `local` for now; offsite backup is an open design requirement, not implemented. Empty values are not defaulted. Use private files with mode 0600 and immediate parent 0700, root-owned, no symlinks or writable ancestors. Keep configuration out of the web root and Git. The example contains intentionally invalid artifact placeholders.
 

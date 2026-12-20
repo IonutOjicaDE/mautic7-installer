@@ -5,11 +5,13 @@
 - Initial compact design draft prepared.
 - Common Bash library v0.1.0 and orchestrator foundation v0.2.0 implemented; manifest includes 36 planned modules. Local isolated smoke tests passed (53 library and 31 orchestrator checks).
 
+- Group A v0.3.0 implemented (4/36 modules); 76 isolated checks passed with simulated host probes and real private config/state/secret handling.
+
 ## Next
 1. Initialize GitHub repository `IonutOjicaDE/mautic7-installer` with GPL-3.0; import and review design docs.
 2. Resolve open decisions below, finalize config schema and module invocation/exit semantics.
 3. Review foundation; run ShellCheck/Bats and GitHub Actions. No production provisioning yet.
-4. Implement modules by dependency group A–F, using targeted legacy references; test each in a disposable Debian VM.
+4. Implement remaining modules by dependency group B–F, using targeted legacy references; test each in a disposable Debian VM.
 5. Integrate verified Mautic artifact; end-to-end tests, failure/resume, rerun, reboot and restore tests.
 6. Test on clean Hetzner Debian 13 VPS; release only after acceptance gates.
 
@@ -23,4 +25,4 @@
 - Decide whether optional Adminer is required for first release and how to restrict access.
 
 ## Test status
-Bash syntax and local isolated smoke tests passed. No GitHub CI runs, ShellCheck/Bats runs, Composer execution or Debian 13/Hetzner provisioning tests. All 36 real modules remain pending.
+Bash syntax and local isolated smoke tests passed. No GitHub CI runs, ShellCheck/Bats runs, Composer execution or Debian 13/Hetzner provisioning tests. Group A implemented; 32 remaining modules are pending. Real systemd/Hetzner provisioning remains untested.
