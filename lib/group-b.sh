@@ -50,7 +50,7 @@ mi_b_no_reboot() {
 }
 mi_b_base_list() {
     MI_B_PACKAGES=(ca-certificates curl wget unzip tar gzip openssl gnupg iproute2 dnsutils \
-        util-linux coreutils findutils grep sed awk procps lsof jq rsync logrotate tzdata \
+        util-linux coreutils findutils grep sed awk procps lsof jq rsync logrotate tzdata git python3 \
         openssh-server ufw nftables)
     # awk is virtual on Debian; use an actual package for the package-state check.
     MI_B_PACKAGES=("${MI_B_PACKAGES[@]/awk/mawk}")

@@ -24,11 +24,11 @@ Manifest contracts; implementation status in ROADMAP.md. Each ID has an executab
 | c60-install-tls | c50; public DNS and HTTP reachable | intended certificate active; renewal configured |
 | c70-initialize-mautic | c30; c40; c50; c60 if enabled | CLI installation successful; schema/config and admin login path verified |
 | c80-set-permissions | c70 | code not writable by runtime; writable data and private config validated |
-| d10-configure-mautic | c80 | supported preferences applied and checked |
-| d20-install-plugins | c80; reviewed locked artifacts | configured compatible plugins installed; no unreviewed dependency update |
-| d30-configure-amazon-ses | d10; SES credentials | configured transport; controlled test if enabled |
-| d40-configure-sns | d20/d30; compatible integration | authenticated webhook and test notification verified |
-| d50-configure-rate-limiter | d30 | global rate policy configured; validated under concurrency |
+| d10-configure-mautic | d20 | filesystem Messenger DSNs configured and verified |
+| d20-install-plugins | c80; pinned registry, Git access | filesystem queue and SES plugin pinned source installed, registered and verified |
+| d30-configure-amazon-ses | d10/d20; protected SES credentials | API mailer DSN configured without live sends |
+| d40-configure-sns | d30; exact SNS topic ARN secret | topic ARN allowlist configured (external SNS test deferred) |
+| d50-configure-rate-limiter | d30 | per-instance SES rate DSN and shared bucket implementation verified (no concurrency test yet) |
 | e10-configure-messenger | d10; rate policy if SES | selected transport workers active with bounded retries |
 | e20-configure-timers | c80; e10 as needed | instance timers enabled; overlap prevention |
 | e30-configure-backups | c80; backup target | backup job active; initial backup integrity checked |
@@ -75,3 +75,8 @@ Manifest order is deterministic; dependencies checked independently. Preflight/c
 - c80: seal config directory root:instance-group 0750 and files 0640; validate root-owned immutable code and dedicated writable roots (var 0700, media/files 0750, media/images 0755). No recursive live-tree ownership reset; only unpublished staging tree prepared. Open root-controlled `ready` marker after successful sealing, require local `/s/login` HTTP 200; close marker on failure. `live` only after future F validation. UI edits to configuration/code, language/theme/plugin downloads and asset generation are intentionally not supported by this sealed policy until a privileged maintenance design is approved. Health GET may create ordinary app logs/session/cache; no provisioning mutation in verify.
 - New config: COMPOSER_VERSION, COMPOSER_SHA256 required by c10; MAUTIC_ADMIN_USERNAME default admin; MAUTIC_ADMIN_EMAIL required by c70; ACME_EMAIL falls back to admin email. Existing A/B-only configs remain valid. Production installer must be in a runtime-readable, root-controlled directory (e.g. /opt/mautic-installer), not a private /root checkout.
 - No real Mautic ZIP extraction or Composer/DB/FPM/Certbot integration validated in the development container (network DNS unavailable); fixture tests cannot prove release compatibility. Validate exact archive, lock, migrations, frontend/static routes, local config policy, FPM and renewal on a fresh Debian 13 VM before public activation.
+
+## Group D deployment
+
+See `docs/PLUGINS.md`. Both pinned plugins are deployed by d20; filesystem transport is enabled by d10. The optional SES/SNS gates remain driven by instance config. Group D does not provision AWS accounts or perform live sends.
+

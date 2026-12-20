@@ -1,4 +1,8 @@
 # Changelog
+## [0.6.0] - Group D
+- Add modules, pinned plugin registry, filesystem Messenger DSN, SES/SNS configuration and rate policy checks.
+- Enable Filesystem Queue from first install; set example SES/SNS profile enabled.
+
 ## 0.5.0 — Group C
 - Implement c10–c80, pinned Composer, dedicated Unix account and scoped MariaDB database, bounded atomic full-release ZIP extraction and immutable-file manifest.
 - Add isolated PHP-FPM/Nginx configuration, Certbot webroot lineage, stdin-only CLI bridge and sealed config. Public web activation remains closed until finalization.

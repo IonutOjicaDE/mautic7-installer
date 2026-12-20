@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "plugins": [
+    {
+      "id": "filesystem-queue",
+      "enabled": true,
+      "repository": "wieslawgolec/plugin-filesystem-queue",
+      "commit": "5e9019d070dcc7f78568547a8b19b337b7ebe2f2",
+      "directory": "FileSystemQueueBundle",
+      "bundle_version": "1.1.0",
+      "purpose": "Symfony Messenger file transport; enabled by default for campaign email queues"
+    },
+    {
+      "id": "amazon-ses",
+      "enabled": true,
+      "repository": "pm-pmaas/etailors_amazon_ses",
+      "commit": "e9d96d68a48846257fd674afeafdb8bc9aac649f",
+      "directory": "AmazonSesBundle",
+      "bundle_version": "1.0.46",
+      "purpose": "Amazon SES API, shared sending throttle and authenticated SNS callbacks"
+    }
+  ]
+}

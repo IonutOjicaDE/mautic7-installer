@@ -30,3 +30,8 @@
 
 ## Test status
 Bash syntax and 334 isolated checks passed (53 library, 31 orchestrator, 76 A, 72 B, 102 C: 78 Bash, 22 ZIP/permissions, 2 PHP fixture). C includes real Nginx syntax validation; account, DB, Composer, systemd and ACME operations mocked. No GitHub CI runs, ShellCheck/Bats runs, Composer execution or Debian 13/Hetzner provisioning tests. Groups A–C implemented; 15 remaining modules are pending. APT, systemd, SSH, firewall and PHP probes were simulated in B tests. Real systemd/Hetzner provisioning remains untested.
+
+## Group D v0.6.0
+
+Five D-stage modules generated, with filesystem queue enabled by default; pin both plugins. No network/integration/SES tests performed by user request. See `docs/PLUGINS.md`. Group E and F pending.
+

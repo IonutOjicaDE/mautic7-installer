@@ -13,8 +13,8 @@ SSH_PORT=22
 SSH_KEY_ACCESS_CONFIRMED=no
 # Required before first Sury keyring install; obtain and verify independently.
 SURY_KEYRING_SHA256=
-ENABLE_SES=no
-ENABLE_SNS=no
+ENABLE_SES=yes
+ENABLE_SNS=yes
 SES_REGION=eu-central-1
 SES_RATE_LIMIT=12
 ENABLE_ADMINER=no
