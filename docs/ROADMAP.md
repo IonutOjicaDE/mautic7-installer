@@ -2,12 +2,13 @@
 ## Done
 - Static preliminary inventory/review of Mautic 4/5 installers; Mautic 6 repository empty at review. Mautic 4 reproducibility reported by owner, not independently retested.
 - Owner approved architecture decisions in conversation, except password delivery by email must remain available.
-- Initial compact design draft prepared (this bundle).
+- Initial compact design draft prepared.
+- Common Bash library v0.1.0 and orchestrator foundation v0.2.0 implemented; manifest includes 36 planned modules. Local isolated smoke tests passed (53 library and 31 orchestrator checks).
 
 ## Next
 1. Initialize GitHub repository `IonutOjicaDE/mautic7-installer` with GPL-3.0; import and review design docs.
 2. Resolve open decisions below, finalize config schema and module invocation/exit semantics.
-3. Implement common Bash library, manifest, state handling and orchestrator with unit tests; no provisioning until those tests pass.
+3. Review foundation; run ShellCheck/Bats and GitHub Actions. No production provisioning yet.
 4. Implement modules by dependency group A–F, using targeted legacy references; test each in a disposable Debian VM.
 5. Integrate verified Mautic artifact; end-to-end tests, failure/resume, rerun, reboot and restore tests.
 6. Test on clean Hetzner Debian 13 VPS; release only after acceptance gates.
@@ -22,4 +23,4 @@
 - Decide whether optional Adminer is required for first release and how to restrict access.
 
 ## Test status
-No Bash implementation, CI runs, Composer execution or VPS tests in this design phase. Do not infer completion from a proposed contract.
+Bash syntax and local isolated smoke tests passed. No GitHub CI runs, ShellCheck/Bats runs, Composer execution or Debian 13/Hetzner provisioning tests. All 36 real modules remain pending.
