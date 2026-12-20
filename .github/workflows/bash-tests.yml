@@ -20,3 +20,4 @@ jobs:
           sudo bash tests/smoke.sh
           sudo bash tests/test-orchestrator.sh
           sudo bash tests/test-group-a.sh
+          sudo bash tests/test-group-b.sh

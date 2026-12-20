@@ -9,6 +9,10 @@ ARTIFACT_URL=https://example.com/mautic.zip
 ARTIFACT_SHA256=REPLACE_WITH_VERIFIED_SHA256
 TLS_MODE=production
 SSH_PORT=22
+# Set yes only after testing an independent key-authenticated SSH session and console recovery.
+SSH_KEY_ACCESS_CONFIRMED=no
+# Required before first Sury keyring install; obtain and verify independently.
+SURY_KEYRING_SHA256=
 ENABLE_SES=no
 ENABLE_SNS=no
 SES_REGION=eu-central-1

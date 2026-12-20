@@ -12,7 +12,8 @@ Fresh Debian 13, Nginx, MariaDB, PHP 8.5 preferred / 8.4 fallback, PHP-FPM, IMAP
 |---|---|
 | /opt/mautic-installer | versioned installer, root-owned |
 | /etc/mautic-installer/instances/ID | validated config and private secrets |
-| /var/lib/mautic-installer/ID | state, artifact manifest, lock metadata |
+| /var/lib/mautic-installer/ID | instance state and artifact manifest |
+| /var/lib/mautic-installer/_host | private host-wide initial APT update marker |
 | /var/log/mautic-installer/ID | redacted logs |
 | /var/www/mautic/ID | application root; public root depends on release layout |
 | /var/backups/mautic/ID | protected backups |
@@ -20,7 +21,7 @@ Fresh Debian 13, Nginx, MariaDB, PHP 8.5 preferred / 8.4 fallback, PHP-FPM, IMAP
 Use a dedicated Unix user and PHP-FPM pool per instance. Code owned by deployment owner; runtime user writes only required data directories. Restrict configuration, backups and secrets; never place them in public root. Preserve unrelated server files and existing cron entries.
 
 ## Configuration and secrets
-Config is data, not executable shell. Parse allowlisted keys without eval/source; reject invalid or duplicate keys, unsafe paths and unsupported values. Use root-owned config and secrets files (0600, parent 0700); validate ownership, permissions and symlinks before reading. Generate secrets once using CSPRNG; preserve on resume. Runtime receives only required application credentials. Avoid command-line secrets where interfaces permit; redact logs and disable xtrace for secret handling. Keep MariaDB root socket authentication if supported. SSH key-based access, no enabling root password login; validate access before changing SSH/firewall.
+Config is data, not executable shell. Parse allowlisted keys without eval/source; reject invalid or duplicate keys, unsafe paths and unsupported values. Use root-owned config and secrets files (0600, parent 0700); validate ownership, permissions and symlinks before reading. Generate secrets once using CSPRNG; preserve on resume. Runtime receives only required application credentials. Avoid command-line secrets where interfaces permit; redact logs and disable xtrace for secret handling. Keep MariaDB root socket authentication if supported. SSH key-based access, no enabling root password login. Group B uses a manual SSH bootstrap gate, then guarded UFW activation; see MODULES.md.
 
 Owner requires optional password email delivery. Proposed default off, explicit opt-in; verified recipients, authenticated SMTP with certificate-validated TLS, encrypted attachment, passphrase via separate channel, no plaintext fallback. Failure must not erase the local recovery copy or mark notification sent. Do not send root SSH/DB credentials or SMTP credentials. Scope and encryption format await final design; do not silently substitute plaintext.
 

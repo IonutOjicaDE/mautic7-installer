@@ -17,7 +17,7 @@ mi_config_load() {
         # Split at the first equals sign without evaluating the value.
         key=${line%%=*}; value=${line#*=}
         case $key in
-            INSTANCE_ID|DOMAIN|TIMEZONE|PHP_VERSION|MAUTIC_VERSION|ARTIFACT_URL|ARTIFACT_SHA256|TLS_MODE|ENABLE_SES|ENABLE_SNS|ENABLE_ADMINER|SEND_PASSWORD_EMAIL|EMAIL_RECIPIENT|SES_REGION|SES_RATE_LIMIT|SSH_PORT|BACKUP_TARGET) ;;
+            INSTANCE_ID|DOMAIN|TIMEZONE|PHP_VERSION|MAUTIC_VERSION|ARTIFACT_URL|ARTIFACT_SHA256|TLS_MODE|ENABLE_SES|ENABLE_SNS|ENABLE_ADMINER|SEND_PASSWORD_EMAIL|EMAIL_RECIPIENT|SES_REGION|SES_RATE_LIMIT|SSH_PORT|BACKUP_TARGET|SSH_KEY_ACCESS_CONFIRMED|SURY_KEYRING_SHA256) ;;
             *) mi_error "Unknown configuration key at line $number"; return 1;;
         esac
         [[ ! ${MI_CONFIG[$key]+present} ]] || { mi_error "Duplicate configuration key: $key"; return 1; }
@@ -25,7 +25,7 @@ mi_config_load() {
     done < "$file"
     : "${MI_CONFIG[PHP_VERSION]=8.5}" "${MI_CONFIG[TIMEZONE]=UTC}" "${MI_CONFIG[TLS_MODE]=production}"
     : "${MI_CONFIG[ENABLE_SES]=no}" "${MI_CONFIG[ENABLE_SNS]=no}" "${MI_CONFIG[ENABLE_ADMINER]=no}" "${MI_CONFIG[SEND_PASSWORD_EMAIL]=no}"
-    : "${MI_CONFIG[SES_RATE_LIMIT]=12}" "${MI_CONFIG[SSH_PORT]=22}"
+    : "${MI_CONFIG[SES_RATE_LIMIT]=12}" "${MI_CONFIG[SSH_PORT]=22}" "${MI_CONFIG[SSH_KEY_ACCESS_CONFIRMED]=no}"
 }
 mi_config_validate() {
     local instance=$1 key label domain port rate tz
@@ -39,9 +39,10 @@ mi_config_validate() {
     [[ ${MI_CONFIG[MAUTIC_VERSION]:-} =~ ^7\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]] || { mi_error 'Invalid MAUTIC_VERSION'; return 1; }
     [[ ${MI_CONFIG[ARTIFACT_URL]:-} =~ ^https://[a-zA-Z0-9.-]+/[a-zA-Z0-9._~+/-]+$ && ${MI_CONFIG[ARTIFACT_SHA256]:-} =~ ^[a-fA-F0-9]{64}$ ]] || { mi_error 'Invalid artifact URL or SHA-256'; return 1; }
     [[ ${MI_CONFIG[TLS_MODE]} =~ ^(production|staging|disabled)$ ]] || { mi_error 'Invalid TLS_MODE'; return 1; }
-    for key in ENABLE_SES ENABLE_SNS ENABLE_ADMINER SEND_PASSWORD_EMAIL; do
+    for key in ENABLE_SES ENABLE_SNS ENABLE_ADMINER SEND_PASSWORD_EMAIL SSH_KEY_ACCESS_CONFIRMED; do
         [[ ${MI_CONFIG[$key]} =~ ^(yes|no)$ ]] || { mi_error "Invalid boolean: $key"; return 1; }
     done
+    [[ -z ${MI_CONFIG[SURY_KEYRING_SHA256]:-} || ${MI_CONFIG[SURY_KEYRING_SHA256]} =~ ^[a-fA-F0-9]{64}$ ]] || { mi_error 'Invalid SURY_KEYRING_SHA256'; return 1; }
     tz=${MI_CONFIG[TIMEZONE]}
     [[ $tz =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ && -f /usr/share/zoneinfo/$tz ]] || { mi_error 'Invalid TIMEZONE'; return 1; }
     port=${MI_CONFIG[SSH_PORT]}; rate=${MI_CONFIG[SES_RATE_LIMIT]}
