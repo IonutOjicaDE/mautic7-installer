@@ -1,4 +1,4 @@
-# Common Bash library (v0.4.0 project)
+# Common Bash library (v0.5.0 project)
 
 Source `lib/module.sh` from executable modules; it imports the other libraries. Bash 5.2+, root, GNU coreutils, util-linux (`flock`), OpenSSL and zoneinfo are expected. Source only trusted root-controlled code in production. No provisioning happens on import.
 
@@ -14,8 +14,11 @@ Source `lib/module.sh` from executable modules; it imports the other libraries. 
 | module.sh | `mi_module_main ID "$@"` |
 | group-a.sh | Internal group-A host/config/secret checks; see `docs/MODULES.md` |
 | group-b.sh | Internal host package/service, SSH/UFW, MariaDB, Sury/PHP/IMAP and FPM policy helpers; see `docs/MODULES.md` |
+| group-c.sh | Instance identity, DB, pinned Composer, full ZIP, web/TLS and CLI initialization; `mi_c_paths` derives deterministic names/paths; internal helpers described in group C policy |
+| group-c-archive.py | Internal Python stdlib ZIP/manifest/permission helper; no execution of archive code |
+| group-c-install.php | Internal unprivileged PHP bridge for stdin-only CLI credentials and PDO/config probes |
 
-`MI_CONFIG` contains literal non-secret data. The example is an evolving schema; extend the allowlist and validators when module-specific contracts are approved. Group B adds `SSH_KEY_ACCESS_CONFIRMED` (default no) and `SURY_KEYRING_SHA256` (initial keyring trust). Do not source config or build shell command strings from values. `BACKUP_TARGET` accepts only `local` for now; offsite backup is an open design requirement, not implemented. Empty values are not defaulted. Use private files with mode 0600 and immediate parent 0700, root-owned, no symlinks or writable ancestors. Keep configuration out of the web root and Git. The example contains intentionally invalid artifact placeholders.
+`MI_CONFIG` contains literal non-secret data. The example is an evolving schema; extend the allowlist and validators when module-specific contracts are approved. Group B adds `SSH_KEY_ACCESS_CONFIRMED` (default no) and `SURY_KEYRING_SHA256` (initial keyring trust). Do not source config or build shell command strings from values. `BACKUP_TARGET` accepts only `local` for now; offsite backup is an open design requirement, not implemented. Group C adds Composer version/hash pins and administrator/ACME email settings. Empty values are not defaulted except ACME email fallback. Use private files with mode 0600 and immediate parent 0700, root-owned, no symlinks or writable ancestors. Keep configuration out of the web root and Git. The example contains intentionally invalid artifact placeholders.
 
 ## Module skeleton
 
@@ -47,6 +50,7 @@ Module paths: `MI_INSTANCE`, `MI_CONFIG_FILE`, `MI_INSTANCE_DIR`, `MI_SECRETS_DI
 for f in lib/*.sh tests/*.sh; do bash -n "$f" || exit; done
 bash tests/smoke.sh  # root in disposable environment; isolated /root temp directory
 bash tests/test-group-b.sh  # mocked external mutations; isolated fixture
+bash tests/test-group-c.sh  # real archive/permissions, mocked provisioning
 ```
 
 The smoke suite uses a fake module and isolated paths; it does not provision a server. It validates parser, permission checks, state, secrets, log redaction, lock contention/inheritance, failure and rerun behavior. ShellCheck and Bats integration and Debian 13 VM verification remain pending.

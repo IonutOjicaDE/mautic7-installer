@@ -1,4 +1,9 @@
 # Changelog
+## 0.5.0 — Group C
+- Implement c10–c80, pinned Composer, dedicated Unix account and scoped MariaDB database, bounded atomic full-release ZIP extraction and immutable-file manifest.
+- Add isolated PHP-FPM/Nginx configuration, Certbot webroot lineage, stdin-only CLI bridge and sealed config. Public web activation remains closed until finalization.
+- Add group-C configuration, tests and docs. No live Mautic/Composer/DB/TLS deployment validated.
+
 ## 0.4.0 — Group B
 - Implement b10–b90 with guarded host preparation; b30 verifies manually hardened key-only SSH, b40 refuses unknown firewall rules.
 - Install Nginx, local MariaDB, versioned PHP and IMAP through signed Sury APT; require initial keyring checksum, distinguish PHP 8.5 built-in OPcache. Preserve existing PHP versions.

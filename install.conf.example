@@ -21,3 +21,10 @@ ENABLE_ADMINER=no
 SEND_PASSWORD_EMAIL=no
 EMAIL_RECIPIENT=admin@example.com
 BACKUP_TARGET=local
+# Required by group C; obtain version and SHA-256 from https://getcomposer.org/download/.
+COMPOSER_VERSION=
+COMPOSER_SHA256=
+MAUTIC_ADMIN_USERNAME=admin
+MAUTIC_ADMIN_EMAIL=admin@example.com
+# Empty ACME_EMAIL uses MAUTIC_ADMIN_EMAIL.
+ACME_EMAIL=

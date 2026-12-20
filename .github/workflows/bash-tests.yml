@@ -8,7 +8,7 @@ permissions:
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Syntax
@@ -21,3 +21,4 @@ jobs:
           sudo bash tests/test-orchestrator.sh
           sudo bash tests/test-group-a.sh
           sudo bash tests/test-group-b.sh
+          sudo bash tests/test-group-c.sh
