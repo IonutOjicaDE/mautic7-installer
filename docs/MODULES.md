@@ -25,7 +25,7 @@ Manifest contracts; implementation status in ROADMAP.md. Each ID has an executab
 | c70-initialize-mautic | c30; c40; c50; c60 if enabled | CLI installation successful; schema/config and admin login path verified |
 | c80-set-permissions | c70 | code not writable by runtime; writable data and private config validated |
 | d10-configure-mautic | d20 | filesystem Messenger DSNs configured and verified |
-| d20-install-plugins | c80; pinned registry, Git access | filesystem queue and SES plugin pinned source installed, registered and verified |
+| d20-install-plugins | c80; pinned registry, Git access | enabled plugins installed and registered; filesystem queue required, SES plugin required when SES is enabled |
 | d30-configure-amazon-ses | d10/d20; protected SES credentials | API mailer DSN configured without live sends |
 | d40-configure-sns | d30; exact SNS topic ARN secret | topic ARN allowlist configured (external SNS test deferred) |
 | d50-configure-rate-limiter | d30 | per-instance SES rate DSN and shared bucket implementation verified (no concurrency test yet) |
@@ -34,14 +34,14 @@ Manifest contracts; implementation status in ROADMAP.md. Each ID has an executab
 | e30-configure-backups | c80; backup target | backup job active; initial backup integrity checked |
 | e40-configure-logrotate | logs defined | rotation policy validates |
 | e50-configure-monitoring | core services active | health probe and notification path checked |
-| e60-unattended-upgrades | b10 | security update policy enabled; no unmanaged major app upgrades |
+| e60-unattended-upgrades | b10 | Debian security updates and host PHP monitoring configured; PHP updates require approval |
 | f10-security-check | enabled preceding modules | permissions, listeners, HTTP restrictions, dependency audit verified |
 | f20-health-check | f10 | application, database, FPM, TLS and enabled services healthy |
 | f30-cleanup | f20 | temporary downloads removed; state/logs/recovery secrets retained |
 | f40-installation-summary | f20; f30 | redacted summary; optional encrypted credential email outcome recorded |
 
 ## Ordering rules
-Manifest order is deterministic; dependencies checked independently. Preflight/config phases share no implicit shell globals. TLS-disabled mode is a test-only proposal; production requires valid TLS. SES/SNS modules require explicit opt-in. Composer module is optional for prebuilt artifacts; CI must still audit dependencies. Module-specific check/verify must distinguish drift from errors. Never automatically delete an existing instance or rotate passwords on rerun.
+Manifest order is deterministic; dependencies checked independently. Preflight/config phases share no implicit shell globals. TLS-disabled mode is a test-only proposal; production requires valid TLS. SES/SNS modules require explicit opt-in. The current manifest requires the pinned Composer module and verified release dependencies; CI must audit dependencies. Module-specific check/verify must distinguish drift from errors. Never automatically delete an existing instance or rotate passwords on rerun.
 
 
 ## Group A policy

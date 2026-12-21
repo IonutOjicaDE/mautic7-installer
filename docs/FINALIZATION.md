@@ -9,14 +9,74 @@
 
 ## Encrypted credential email
 
-Configure `SEND_PASSWORD_EMAIL=yes`, `EMAIL_RECIPIENT=recipient@example.com`, `ENABLE_SES=yes` and the AWS credentials for direct SES API delivery. Install the recipient's **public S/MIME certificate** at `/etc/mautic-installer/instances/INSTANCE_ID/recipient-cert.pem`, owned by root, mode `0600`, in the private instance directory. The certificate must identify the exact recipient and remain valid for at least 7 days. The decryption private key must stay on the recipient's device, not on the VPS. Sender address is `MAUTIC_ADMIN_EMAIL`; both sender and recipient may need verification in an SES sandbox account.
+Configure `SEND_PASSWORD_EMAIL=yes`, `EMAIL_RECIPIENT`, `SMTP_HOST`,
+`SMTP_PORT`, `SMTP_SECURITY` and `SMTP_FROM`. Use `starttls` (usually port
+587) or `tls` (implicit TLS, usually port 465). The server must support
+authentication and present a trusted certificate matching its hostname.
+SMTP is independent of `ENABLE_SES`, which still controls Mautic's SES
+integration and optional PHP update notifications.
 
-`f40` encrypts the credential text with OpenSSL CMS before creating the email. It passes the encrypted payload and AWS credentials through stdin to an unprivileged PHP AWS SDK bridge. No passwords appear in shell arguments, email body in clear, Git or installer logs. The email contains a `credentials.p7m` S/MIME attachment; decrypt using an S/MIME-capable mail client holding the matching private key.
+Provide `SMTP_USERNAME` and `SMTP_PASSWORD` as separate single-line,
+root-owned mode-0600 files in
+`/etc/mautic-installer/instances/INSTANCE_ID/secrets/`. Use a secure editor or
+the existing `mi_secret_create` stdin interface. Keep credentials out of the
+configuration file and shell history.
 
-**Crash-safe refusal:** an `f40-email-intent` marker is persisted **before** the SES request and `f40-email-receipt` is persisted after API success. If interruption or an SES error leaves intent without receipt, the installer refuses to resend automatically because delivery could have succeeded. Review SES events manually. The receipt means SES API acceptance, not proof of inbox delivery.
+Install the recipient's **public S/MIME certificate** at
+`/etc/mautic-installer/instances/INSTANCE_ID/recipient-cert.pem`, owned by root,
+mode `0600`. The certificate must identify the exact recipient and remain
+valid for at least 7 days. Keep the decryption private key on the recipient's
+device.
+
+`f40` encrypts the credential text with OpenSSL CMS before creating the email.
+It passes the encrypted payload and SMTP credentials through stdin to the
+Python SMTP bridge. Passwords are excluded from shell arguments, email in
+clear, Git and installer logs. Decrypt the `credentials.p7m` attachment with
+an S/MIME-capable mail client holding the matching private key.
+
+**Crash-safe refusal:** an `f40-email-intent` marker is persisted before the
+SMTP request and `f40-email-receipt` after SMTP acceptance. If interruption or
+an SMTP error leaves intent without receipt, the installer refuses to resend
+automatically because delivery could have succeeded. The receipt means SMTP
+acceptance, which does not establish inbox delivery. Existing SES intent and
+receipt markers retain their meaning and do not trigger a new send.
+For an existing configuration with `SEND_PASSWORD_EMAIL=yes`, supply the new
+SMTP settings and secret files before running the installer again. Existing
+matching receipts prevent a resend; an intent without a receipt still blocks.
+
+## Manual reconciliation after an ambiguous send
+
+1. Stop concurrent installer runs for the instance. Keep the public gate closed.
+   Identify the private state directory `/var/lib/mautic-installer/INSTANCE_ID` and inspect the ownership,
+   permissions and existence of `f40-email-intent` and `f40-email-receipt`.
+   Do not print secrets or delete state to force a rerun.
+2. Check the recipient's inbox and the SMTP server's delivery logs for the
+   sender, recipient and attempt time. For older SES attempts, check the SES
+   event destination if configured. A missing event alone does not establish
+   non-delivery.
+3. If acceptance is positively confirmed for this attempt, record the evidence
+   and operator approval in a separate root-only incident record. After
+   checking the intent matches the intended recipient and certificate, an
+   authorized root operator may copy the intent to the receipt with mode 0600
+   and root ownership. This acknowledges the verified acceptance. Re-run
+   `--check` and then run `--resume` to revalidate before activation.
+4. If non-acceptance is positively confirmed, record the evidence and obtain
+   explicit operator authorization for a retry. Preserve the intent in the
+   root-only incident record, then remove only that intent after confirming
+   the receipt is absent. Recheck the recipient certificate and sender before
+   resuming. The next run makes one new send attempt.
+5. If the result remains unknown, leave the markers intact and do not retry.
+   Investigate with the mail administrator. If credentials may have been
+   exposed, rotate them through the supported application and database
+   procedures and deliver replacement credentials through an approved secure
+   channel. Verify the application and its stored credentials before any
+   further finalization. Do not mark an unverified send as accepted.
+
+Keep incident evidence and credentials separate. Never put passwords, AWS keys,
+or decrypted attachments in command arguments, logs or the incident record.
 
 For `SEND_PASSWORD_EMAIL=no`, the installer records the disabled decision without transmitting secrets. Changing the option or recipient after finalization requires an explicit operator-managed procedure; no automatic rotation/re-mailing.
 
 ## Known limitations and acceptance gate
 
-These scripts have only syntax and static contract checks, not end-to-end provisioning, restored backups, actual SES/SNS events, remote TLS probes or production acceptance tests. `f10`/`f20` are **local health checks** and cannot prove external access, delivery, traffic quotas, no duplicates, or long-term queue durability. A separate disposable-VM test and controlled Hetzner acceptance remain necessary before using on a live VPS.
+Isolated checks are available. Live provisioning, restored backups, SES/SNS events, remote TLS and production acceptance remain unverified. `f10`/`f20` are **local health checks** and cannot prove external access, delivery, traffic quotas, no duplicates, or long-term queue durability. A separate disposable-VM test and controlled Hetzner acceptance remain necessary before using on a live VPS. See [ROADMAP.md](ROADMAP.md) for current status.

@@ -1,5 +1,5 @@
 # Architecture
-Status: proposed implementation specification based on owner-approved decisions; unresolved details are in ROADMAP.md.
+Architecture specification based on owner-approved decisions. Current implementation and validation status are in [ROADMAP.md](ROADMAP.md).
 
 ## Target
 Fresh Debian 13, Nginx, MariaDB, PHP 8.5 preferred / 8.4 fallback, PHP-FPM, IMAP, HTTPS, Mautic 7. Support official or custom verified release artifacts. First release targets one instance; avoid assumptions that prevent isolated additional instances later. No automatic migration of existing servers.

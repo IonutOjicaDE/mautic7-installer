@@ -115,8 +115,8 @@ sed -i 's|https://example.com/mautic.zip|https://example.com/../mautic.zip|' "$C
 sed -i 's|https://example.com/mautic.zip|https://-example.com/mautic.zip|' "$C"; expect 20 run a30 verify; restore_config
 sed -i "s/^ARTIFACT_SHA256=.*/ARTIFACT_SHA256=$(printf '%064d' 0)/" "$C"; expect 20 run a30 verify; restore_config
 printf 'BACKUP_TARGET=\n' >> "$C"; expect 20 run a30 verify; restore_config
-printf 'SEND_PASSWORD_EMAIL=yes\nEMAIL_RECIPIENT=bad..address@example.com\n' >> "$C"; expect 20 run a30 verify; restore_config
-printf 'SEND_PASSWORD_EMAIL=yes\nEMAIL_RECIPIENT=admin+install@example.com\n' >> "$C"; expect 0 run a30 verify; restore_config
+printf 'SEND_PASSWORD_EMAIL=yes\nEMAIL_RECIPIENT=bad..address@example.com\nSMTP_HOST=smtp.example.com\nSMTP_FROM=admin@example.com\n' >> "$C"; expect 20 run a30 verify; restore_config
+printf 'SEND_PASSWORD_EMAIL=yes\nEMAIL_RECIPIENT=admin+install@example.com\nSMTP_HOST=smtp.example.com\nSMTP_FROM=admin@example.com\n' >> "$C"; expect 0 run a30 verify; restore_config
 mkdir -p -m 755 "$T/etc/instances/demo"; expect 20 run a20 verify; rmdir "$T/etc/instances/demo" "$T/etc/instances" "$T/etc"
 expect 0 test ! -e "$S"
 mkdir -p "$T/app/demo"; expect 20 run a40 apply; rmdir "$T/app/demo" "$T/app"

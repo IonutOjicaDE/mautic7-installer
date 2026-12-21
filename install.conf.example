@@ -23,6 +23,16 @@ ENABLE_ADMINER=no
 # /etc/mautic-installer/instances/INSTANCE_ID/recipient-cert.pem
 # The recipient must possess the matching private key outside this VPS.
 SEND_PASSWORD_EMAIL=no
+# Final credential email uses authenticated SMTP independently of SES.
+# Set these when SEND_PASSWORD_EMAIL=yes. Use starttls (usually 587) or tls (usually 465).
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_SECURITY=starttls
+SMTP_FROM=admin@example.com
+# Store SMTP_USERNAME and SMTP_PASSWORD in the private instance secrets directory.
+# Optional daily PHP update notifications, once per VPS. Requires SES and
+# EMAIL_RECIPIENT. PHP updates still require explicit SSH approval.
+SEND_PHP_UPDATE_EMAIL=no
 EMAIL_RECIPIENT=admin@example.com
 BACKUP_TARGET=local
 # Required by group C; obtain version and SHA-256 from https://getcomposer.org/download/.

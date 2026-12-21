@@ -18,6 +18,7 @@ MI_E_PREFIX=mautic7-test
 MI_E_UNIT_DIR=/etc/systemd/system
 MI_E_BACKUP_TOOL=/opt/mautic-installer/lib/group-e-backup.sh
 MI_E_HEALTH_TOOL=/opt/mautic-installer/lib/group-e-health.sh
+MI_E_JOB_TOOL=/opt/mautic-installer/lib/group-e-job.sh
 MI_E_BACKUP_PATH=/var/backups/mautic/test
 mi_e_services
 count=0
@@ -27,7 +28,13 @@ for job in email hit segments campaigns-update campaigns-trigger backup health; 
 done
 [[ $(mi_e_unit_text email service) == *'messenger:consume email'* ]]
 [[ $(mi_e_unit_text hit service) == *'messenger:consume hit'* ]]
-[[ $(mi_e_unit_text campaigns-trigger service) == *'mautic:campaigns:trigger'* ]]
+[[ $(mi_e_unit_text campaigns-trigger service) == *'group-e-job.sh test campaigns-trigger '* ]]
+[[ $(mi_e_unit_text segments service) == *'group-e-job.sh test segments '* ]]
+[[ $(mi_e_unit_text campaigns-update service) == *'group-e-job.sh test campaigns-update '* ]]
+[[ $(mi_e_unit_text campaigns-trigger service) == *'ConditionPathExists=!/var/www/mautic-control/test/backup-in-progress'* ]]
+[[ $(mi_e_unit_text backup service) == *'ExecStopPost='* ]]
+[[ $(mi_e_unit_text backup-recovery service) == *'Before=nginx.service'* ]]
+[[ $(mi_e_unit_text backup-recovery service) == *'RemainAfterExit=yes'* ]]
 ! grep -q 'mautic:emails:supervisor' lib/group-e.sh
 ! grep -q 'messenger:consume failed' lib/group-e.sh
 [[ $(mi_e_unit_text email service) != *'mautic:emails:supervisor'* ]]

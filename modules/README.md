@@ -1,9 +1,20 @@
 # Module manifest
-`manifest.conf` is the authoritative execution order: `ID|filename|gate|dependencies`.
-Gates: `always`, `tls` (unless disabled), `ses`, `sns`. A disabled dependency is skipped by design. An enabled module is mandatory; failures stop the run. `c10` (Composer) remains required pending final deployment/audit design; `d20` must support a verified no-plugin state. `ENABLE_ADMINER` and `SEND_PASSWORD_EMAIL` will be handled by the relevant future modules, not implemented here.
 
-Groups A (a10–a40) and B (b10–b90) are implemented (13/36; b30 is a manual SSH policy gate); 23 modules in C–F are pending. The installer refuses a mutating action if any required script is absent or untrusted. Do not create no-op scripts that report success merely to bypass this check. See `docs/MODULES.md` and `lib/README.md` for contracts. Direct invocation must enforce its own real prerequisites; manifest dependencies are enforced by the orchestrator, not the current library dispatcher. Group A uses read-only shared checks. Group B performs host-level provisioning with explicit SSH/keyring prerequisites; see policies in `docs/MODULES.md`.
+`manifest.conf` defines execution order as `ID|filename|gate|dependencies`.
+Gates are `always`, `tls`, `ses` and `sns`. Disabled dependencies are skipped.
+Enabled modules are mandatory and failures stop the run.
 
-`--module ID` applies only that module; it verifies dependencies without applying them. `--from ID` verifies all earlier enabled stages and checks existing markers for drift. `--resume` checks all recorded markers against live state before any apply; then runs enabled modules idempotently. `--check` validates config, required code and initial checks only, not future-stage prerequisites. `--status` displays marker and live verification separately. `--plan` reports availability/markers, not a predicted shell-command dry-run. Read-only actions do not create persistent files; hooks must honor that contract.
+Each module implements `check`, `apply` and `verify` through the common
+dispatcher. Read-only actions must not create persistent files. The orchestrator
+checks dependencies before applying a module; standalone invocation must also
+enforce its own prerequisites.
 
-Group E adds systemd units/timers and local backups; see `docs/GROUP-E.md`.
+- `--module ID` applies one module after verifying dependencies.
+- `--from ID` verifies earlier enabled stages before continuing.
+- `--resume` rechecks recorded state before applying changes.
+- `--check` validates configuration, module availability and initial checks.
+- `--status` reports markers and live verification where available.
+- `--plan` lists availability and markers.
+
+See [module contracts](../docs/MODULES.md) for policy and
+[ROADMAP.md](../docs/ROADMAP.md) for authoritative implementation status.

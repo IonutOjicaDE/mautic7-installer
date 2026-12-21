@@ -3,8 +3,8 @@
 set -euo pipefail
 cd "$(dirname -- "$0")/.."
 for f in lib/*.sh modules/*.sh tests/*.sh; do bash -n "$f"; done
-php -l lib/group-f-email.php >/dev/null
-python3 -c 'import ast; ast.parse(open("lib/group-f-payload.py").read())'
+python3 -c 'import ast; ast.parse(open("lib/group-f-email.py").read())'
+python3 tests/test-group-f-email.py
 for id in f10 f20 f30 f40; do
   count=$(find modules -maxdepth 1 -name "$id-*.sh" | wc -l)
   [[ $count == 1 ]]

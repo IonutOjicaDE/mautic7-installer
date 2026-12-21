@@ -9,8 +9,7 @@ mi_f_paths() {
     MI_F_MAIL_INTENT=$MI_STATE_DIR/f40-email-intent
     MI_F_MAIL_RECEIPT=$MI_STATE_DIR/f40-email-receipt
     MI_F_MAIL_CERT=$MI_INSTANCE_DIR/recipient-cert.pem
-    MI_F_MAIL_BRIDGE=$MI_LIB_DIR/group-f-email.php
-    MI_F_MAIL_PAYLOAD=$MI_LIB_DIR/group-f-payload.py
+    MI_F_MAIL_BRIDGE=$MI_LIB_DIR/group-f-email.py
     MI_F_LIVE_TEXT="schema=1 instance=$MI_INSTANCE live=yes"
 }
 mi_f_security_verify() {
@@ -44,15 +43,14 @@ mi_f_latest_backup() {
         [[ -d $sub && ! -L $sub ]] || return 20
         stamp=${sub##*/}
         [[ $stamp =~ ^[0-9]{8}T[0-9]{6}Z-[0-9]+$ ]] || return 20
+        [[ -e $sub/backup.meta ]] || continue
         [[ -z $latest || $stamp > ${latest##*/} ]] && latest=$sub
     done
     [[ -n $latest ]] || return 10
-    [[ $(stat -c '%u:%a' -- "$latest") == 0:700 ]] || return 20
-    local file
-    for file in SHA256SUMS database.sql application.tar.gz; do
-        [[ -f $latest/$file && ! -L $latest/$file && $(stat -c '%u:%a:%h' -- "$latest/$file") == 0:600:1 ]] || return 20
-    done
-    (cd -- "$latest" && sha256sum -c --status SHA256SUMS && tar -tzf application.tar.gz >/dev/null) || return 20
+    python3 "$MI_LIB_DIR/backup-catalog.py" verify "$latest" "$MI_INSTANCE" "${latest##*/}" &&
+        { [[ ! -e $latest/database.sql.gz ]] || gzip -t "$latest/database.sql.gz"; } &&
+        tar -tzf "$latest/application.tar.gz" >/dev/null &&
+        tar -tzf "$latest/installer.tar.gz" >/dev/null || return 20
 }
 mi_f_health_verify() {
     local rc
@@ -64,14 +62,14 @@ mi_f_health_verify() {
     return "$rc"
 }
 mi_f_health_check() {
-    mi_f_security_verify && mi_require_commands sha256sum tar mariadb-dump && mi_c_allow_missing mi_f_health_verify
+    mi_f_security_verify && mi_require_commands sha256sum tar gzip mariadb-dump python3 && mi_c_allow_missing mi_f_health_verify
 }
 mi_f_health_apply() {
     local rc
     mi_f_latest_backup; rc=$?
     case $rc in
         0) :;;
-        10) /bin/bash "$MI_E_BACKUP_TOOL" "$MI_INSTANCE" >/dev/null || return 1;;
+        10) systemctl start "$(mi_e_unit_name backup service)" || return 1;;
         *) return 1;;
     esac
     mi_f_health_verify
@@ -108,7 +106,6 @@ mi_f_cleanup_apply() {
 mi_f_cleanup_verify() { mi_f_health_verify && mi_f_cleanup_status; }
 
 mi_f_mail_policy() {
-    [[ ${MI_CONFIG[ENABLE_SES]} == yes ]] || { mi_error 'Credential email requires ENABLE_SES=yes'; return 1; }
     mi_require_commands openssl python3 base64 || return 1
     mi_private_file "$MI_F_MAIL_CERT" || { mi_error 'A root-owned 0600 recipient S/MIME certificate is required'; return 1; }
     openssl x509 -in "$MI_F_MAIL_CERT" -noout >/dev/null 2>&1 || return 1
@@ -117,12 +114,12 @@ mi_f_mail_policy() {
     names=$(openssl x509 -in "$MI_F_MAIL_CERT" -noout -email 2>/dev/null) || return 1
     grep -Fxiq -- "$recipient" <<< "$names" || { mi_error 'Recipient certificate email mismatch'; return 1; }
     openssl x509 -in "$MI_F_MAIL_CERT" -checkend 604800 -noout >/dev/null 2>&1 || { mi_error 'Recipient certificate expires in less than seven days'; return 1; }
-    [[ -f $MI_F_MAIL_BRIDGE && -f $MI_F_MAIL_PAYLOAD ]] || return 1
-    mi_secret_get "$MI_SECRETS_DIR" SES_ACCESS_KEY_ID >/dev/null && \
-      mi_secret_get "$MI_SECRETS_DIR" SES_SECRET_ACCESS_KEY >/dev/null && \
+    [[ -f $MI_F_MAIL_BRIDGE ]] || return 1
+    mi_secret_get "$MI_SECRETS_DIR" SMTP_USERNAME >/dev/null && \
+      mi_secret_get "$MI_SECRETS_DIR" SMTP_PASSWORD >/dev/null && \
       mi_secret_get "$MI_SECRETS_DIR" DB_PASSWORD >/dev/null && \
       mi_secret_get "$MI_SECRETS_DIR" MAUTIC_ADMIN_PASSWORD >/dev/null || return 1
-    [[ -n ${MI_CONFIG[MAUTIC_ADMIN_EMAIL]:-} ]] || return 1
+    [[ -n ${MI_CONFIG[SMTP_FROM]:-} && -n ${MI_CONFIG[SMTP_HOST]:-} ]] || return 1
 }
 mi_f_email_expected() {
     if [[ ${MI_CONFIG[SEND_PASSWORD_EMAIL]} == yes ]]; then
@@ -150,7 +147,7 @@ mi_f_email_status() {
 mi_f_email_send() (
     set +x
     umask 077
-    local temp access secret dbpass adminpass encoded
+    local temp username password dbpass adminpass encoded
     temp=$(mktemp -- "$MI_STATE_DIR/.f40-cms.XXXXXXXX") || return 1
     trap 'rm -f -- "$temp"' EXIT
     dbpass=$(mi_secret_get "$MI_SECRETS_DIR" DB_PASSWORD) || return 1
@@ -160,15 +157,14 @@ mi_f_email_send() (
       "$MI_C_URL" "${MI_CONFIG[MAUTIC_ADMIN_USERNAME]}" "$adminpass" "$MI_C_DB" "$MI_C_USER" "$dbpass" | \
       openssl cms -encrypt -binary -aes-256-cbc -outform DER -out "$temp" "$MI_F_MAIL_CERT" || return 1
     unset dbpass adminpass
-    access=$(mi_secret_get "$MI_SECRETS_DIR" SES_ACCESS_KEY_ID) || return 1
-    secret=$(mi_secret_get "$MI_SECRETS_DIR" SES_SECRET_ACCESS_KEY) || return 1
+    username=$(mi_secret_get "$MI_SECRETS_DIR" SMTP_USERNAME) || return 1
+    password=$(mi_secret_get "$MI_SECRETS_DIR" SMTP_PASSWORD) || return 1
     encoded=$(base64 -w0 -- "$temp") || return 1
-    # Exact five-line protocol; Python serializes JSON without interpolation/eval.
-    printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n' \
-        "$access" "$secret" "${MI_CONFIG[SES_REGION]}" \
-        "${MI_CONFIG[MAUTIC_ADMIN_EMAIL]}" "${MI_CONFIG[EMAIL_RECIPIENT]}" \
-        "$MI_INSTANCE" "$encoded" | \
-        python3 "$MI_F_MAIL_PAYLOAD" | mi_c_php "$MI_F_MAIL_BRIDGE" "$MI_APP_DIR" >/dev/null
+    # Private single-line fields travel through stdin only.
+    printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' \
+        "$username" "$password" "${MI_CONFIG[SMTP_HOST]}" "${MI_CONFIG[SMTP_PORT]}" \
+        "${MI_CONFIG[SMTP_SECURITY]}" "${MI_CONFIG[SMTP_FROM]}" "${MI_CONFIG[EMAIL_RECIPIENT]}" \
+        "$MI_INSTANCE" "$encoded" | mi_c_as_user /usr/bin/python3 "$MI_F_MAIL_BRIDGE" >/dev/null
 )
 mi_f_email_apply() {
     local rc expected

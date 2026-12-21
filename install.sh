@@ -72,6 +72,30 @@ select_enabled() {
     done
 }
 load_config; select_enabled
+# Validate the registry before host changes when Python is available.
+# Interactive corrections require explicit confirmation before writing the file.
+if [[ $action == install || $action == resume || $action == module || $action == from || $action == check ]]; then
+    if command -v python3 >/dev/null 2>&1; then
+        registry=$BASE/config/plugins.json
+        registry_options=("--mautic-version=${MI_CONFIG[MAUTIC_VERSION]}")
+        [[ ${MI_CONFIG[ENABLE_SES]} != yes ]] || registry_options+=(--require-ses)
+        if ! python3 -B "$BASE/lib/group-d-plugin.py" review "$registry" "${registry_options[@]}"; then
+            if [[ $action != check && -t 0 && -t 1 ]]; then
+                mi_safe_path "$registry" || fail 'Untrusted plugin registry'
+                bash "$BASE/plugins.sh" --file "$registry" "${registry_options[@]}" || fail 'Plugin registry rejected'
+            else
+                fail 'Plugin registry rejected; review with bash plugins.sh'
+            fi
+        fi
+        # Source review is possible before mutation when Git and a terminal exist.
+        if [[ $action == install || $action == resume || $action == from || $selected == d20 ]] &&
+           [[ -t 0 && -t 1 ]] && command -v git >/dev/null 2>&1; then
+            if ! python3 -B "$BASE/lib/group-d-plugin.py" review "$registry" --sources "${registry_options[@]}"; then
+                bash "$BASE/plugins.sh" --file "$registry" --sources "${registry_options[@]}" || fail 'Plugin source review rejected'
+            fi
+        fi
+    fi
+fi
 if [[ -n $selected ]]; then
     [[ ${names[$selected]+x} ]] || fail 'Unknown selected module'
     [[ ${enabled[$selected]} == yes ]] || fail 'Selected module disabled'

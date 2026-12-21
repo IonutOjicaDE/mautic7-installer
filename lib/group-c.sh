@@ -316,6 +316,8 @@ mi_c_web_texts() {
     if (\$remote_addr ~ "^(127\\.0\\.0\\.1|::1)$") { set \$mi_block 0; }
 $public_rule
     if (!-f $MI_C_CONTROL/ready) { set \$mi_block 1; }
+    if (-f $MI_C_CONTROL/backup-in-progress) { return 503; }
+    if (-f $MI_C_CONTROL/restore-in-progress) { return 503; }
     location = /__mautic_installer_probe {
         if (\$remote_addr !~ "^(127\\.0\\.0\\.1|::1)$") { return 404; }
         default_type text/plain;
@@ -402,6 +404,8 @@ pm.max_requests = 500
 clear_env = yes
 security.limit_extensions = .php
 chdir = $MI_APP_DIR
+env[MAUTIC_BACKUP_CONTROL] = $MI_C_CONTROL
+php_admin_value[auto_prepend_file] = $MI_LIB_DIR/group-c-web-guard.php
 php_admin_value[session.save_path] = $MI_C_HOME/sessions
 php_admin_value[session.cookie_httponly] = 1
 php_admin_value[session.cookie_secure] = $cookie_secure
@@ -460,6 +464,7 @@ mi_c_http_probe() {
 }
 mi_c_web_verify() {
     mi_c_web_files || return $?
+    mi_c_as_user test -r "$MI_LIB_DIR/group-c-web-guard.php" || return 20
     "$MI_C_FPM" -t && nginx -t || return 20
     mi_b_service "$MI_C_FPM_SERVICE" || return $?
     mi_b_service nginx.service || return $?
@@ -468,7 +473,8 @@ mi_c_web_verify() {
     [[ -S $MI_C_SOCKET && $(stat -c '%U:%G:%a' -- "$MI_C_SOCKET") == www-data:www-data:660 ]] || return 20
     mi_c_http_probe || return 10
 }
-mi_c_web_check() { mi_c_user_verify && mi_c_deploy_verify && mi_b_nginx_verify && mi_b_fpm_verify && mi_c_allow_missing mi_c_web_verify; }
+mi_c_web_check() { mi_c_user_verify && mi_c_deploy_verify && mi_b_nginx_verify && mi_b_fpm_verify &&
+    mi_c_as_user test -r "$MI_LIB_DIR/group-c-web-guard.php" && mi_c_allow_missing mi_c_web_verify; }
 # Only newly created, exact managed files are removed on a failed transaction.
 mi_c_remove_created() {
     local path

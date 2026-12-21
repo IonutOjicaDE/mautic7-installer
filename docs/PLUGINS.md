@@ -1,11 +1,52 @@
 # Plugin deployment policy (Group D v0.6.0)
 
 **Default:** filesystem queue transport is active from the first Mautic 7 installation.
-Both pinned plugins in `config/plugins.json` are installed. This is intentionally
-independent of `ENABLE_SES`; the queue continues to work when SES is disabled.
+Both pinned plugins in `config/plugins.json` are enabled by default, independently
+of `ENABLE_SES`. SES configuration requires the `amazon-ses` plugin.
 The default example enables SES and SNS; config values control their actual setup.
 
-## Locked sources
+## Extending the registry
+
+Add an entry to the `plugins` array in `config/plugins.json`. The registry uses
+schema 2. Each enabled entry is installed in dependency order. For example,
+the following entry contains illustrative values that must be replaced with
+reviewed values.
+
+```json
+{
+  "id": "example",
+  "enabled": true,
+  "repository": "example-owner/example-plugin",
+  "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "directory": "ExampleBundle",
+  "bundle_version": "1.2.3",
+  "depends_on": ["filesystem-queue"],
+  "mautic_majors": [7]
+}
+```
+
+`repository` is a GitHub owner/repository pair. `commit` is a full lowercase
+Git SHA. IDs, repositories and bundle directories must be unique. Dependencies
+must be enabled and cycles are rejected. An empty `mautic_majors` list means
+compatibility is unknown; a populated list is checked against the selected
+Mautic major. These declarations require owner review.
+
+Run `bash plugins.sh --sources --mautic-version=7.0.0` to validate the registry
+and fetch the pinned sources for metadata checks. Add `--require-ses` when
+SES is enabled. The interactive review offers field corrections and asks for
+confirmation before saving. Without a terminal, invalid input stops the run.
+Interactive installation also offers review before host changes when Git and
+Python are available. `--check` remains read-only.
+
+The installer verifies the fetched commit, bundle version and Composer metadata
+before publication. Review plugin code and dependencies before selecting it:
+pinning identifies code and does not establish that it is safe. Plugins must
+be compatible with the locked Mautic artifact; no Composer dependency resolution
+or plugin-specific configuration is performed automatically. The filesystem
+queue remains required. Disabling or removing an already installed plugin and
+changing an installed pin require manual review and migration.
+
+## Default locked sources
 
 | Plugin | Version | Pinned commit | Installed directory |
 |---|---|---|---|
@@ -14,7 +55,11 @@ The default example enables SES and SNS; config values control their actual setu
 
 `d20` retrieves the exact commit via HTTPS Git, verifies Git object identity,
 checks archive paths/types, publishes root-owned non-writable source and stores
-its content digest. An existing unrecognized directory is **never overwritten**.
+its content digest. Staging is beside the destination for atomic publication.
+If publication was interrupted before recording both markers, the installer
+fetches the pinned commit again and adopts the existing directory only when its
+validated content digest matches. Recovery requires Git access. An existing
+unrecognized directory is **never overwritten**.
 No `composer update` occurs on the VPS; the upstream full-release Mautic artifact
 must already contain required AWS SDK classes. A deployment cannot claim success
 if Mautic plugin reload or cache refresh fails.
@@ -37,6 +82,14 @@ have been queued without an explicit migration/drain procedure.
 account max 14), `batchmultiplier=10`, and 5/60 second connect/request timeouts.
 The token bucket coordinates multiple workers **within one instance**; it is not
 a cross-instance rate limiter. Group E owns systemd services/worker counts.
+
+When multiple instances share an SES account and region, their combined
+traffic can exceed the account quota. This limitation is accepted for the
+current implementation. Before enabling multiple instances, operators must
+choose a method to limit aggregate traffic, such as allocating per-instance
+rate budgets within the shared quota or using a shared rate limiter. Also
+account for the daily sending quota and other senders using the same account.
+The installer does not coordinate these limits across instances.
 `d40` configures the allowed SNS topic ARN; it does not provision AWS resources.
 `d50` checks that the pinned SES plugin implements shared file locking.
 

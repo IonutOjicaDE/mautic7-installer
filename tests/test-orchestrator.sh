@@ -9,6 +9,7 @@ export T
 mkdir -m 700 "$T/config" "$T/project" "$T/project/modules" || exit 1
 cp -r "$BASE/lib" "$T/project/" || exit 1
 cp "$BASE/install.sh" "$T/project/" || exit 1
+cp -r "$BASE/config" "$T/project/" || exit 1
 # Substitute only fixed paths in the disposable test copy.
 sed -i "s|/var/lib/mautic-installer|$T/state|g" "$T/project/install.sh" "$T/project/lib/module.sh"
 sed -i "s|/var/log/mautic-installer|$T/log|g" "$T/project/lib/module.sh"
