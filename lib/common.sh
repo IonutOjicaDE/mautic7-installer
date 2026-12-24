@@ -39,6 +39,12 @@ mi_private_dir() {
 mi_private_file() {
     mi_safe_path "$1" && [[ -f $1 && $(stat -c '%a:%h' -- "$1") == 600:1 ]] && mi_private_dir "$(dirname -- "$1")"
 }
+mi_request_lock_status() {
+    local path=$1 gid=$2
+    [[ $gid =~ ^[0-9]+$ && $gid != 0 ]] && mi_safe_path "$path" || return 20
+    [[ -e $path ]] || return 10
+    [[ -f $path && $(stat -c '%u:%g:%a:%h' -- "$path") == "0:$gid:640:1" ]] || return 20
+}
 # Create missing directories privately; never chmod or adopt an unsafe existing path.
 mi_ensure_private_dir() {
     local dir=$1
@@ -59,6 +65,28 @@ mi_atomic_write() {
 }
 # Production lock is host-wide, not instance-wide. Parent may export its open FD.
 MI_LOCK_PATH=/run/mautic-installer/install.lock
+MI_BACKUP_HOST_PATH=/var/backups/mautic
+# Lock the catalog parent itself. A scheduled backup can open it read-only
+# through the systemd sandbox, even immediately after reboot.
+mi_backup_host_lock_acquire() {
+    local mode=$1 fd=${MI_BACKUP_HOST_FD:-}
+    mi_require_root && mi_require_commands flock || return 1
+    mi_safe_path "$MI_BACKUP_HOST_PATH" && [[ -d $MI_BACKUP_HOST_PATH ]] || return 1
+    if [[ -n $fd ]]; then
+        [[ $mode == -x && $fd =~ ^[0-9]+$ && $fd -ge 10 &&
+           /proc/$BASHPID/fd/$fd -ef $MI_BACKUP_HOST_PATH ]] || return 1
+        flock -n -x "$fd"
+        return $?
+    fi
+    exec {fd}<"$MI_BACKUP_HOST_PATH" || return 1
+    if ! flock -n "$mode" "$fd"; then
+        exec {fd}<&-
+        mi_error 'Host backup coordination lock is busy'
+        return 1
+    fi
+    export MI_BACKUP_HOST_FD=$fd
+}
+
 mi_lock_acquire() {
     local fd=${MI_LOCK_FD:-} dir
     mi_require_root && mi_require_commands flock stat || return 1
@@ -68,20 +96,28 @@ mi_lock_acquire() {
         [[ $fd =~ ^[0-9]+$ && $fd -ge 10 ]] || return 1
         mi_private_file "$MI_LOCK_PATH" || return 1
         [[ /proc/$BASHPID/fd/$fd -ef $MI_LOCK_PATH ]] || return 1
-        flock -n -x "$fd" || mi_error 'Installation lock is busy'
-        return $?
+        flock -n -x "$fd" || { mi_error 'Installation lock is busy'; return 1; }
+    else
+        if [[ ! -e $MI_LOCK_PATH ]]; then (umask 077; set -o noclobber; : > "$MI_LOCK_PATH") 2>/dev/null || :; fi
+        mi_private_file "$MI_LOCK_PATH" || return 1
+        exec {fd}<>"$MI_LOCK_PATH" || return 1
+        if ! flock -n -x "$fd"; then exec {fd}>&-; mi_error 'Installation lock is busy'; return 1; fi
+        export MI_LOCK_FD=$fd
     fi
-    if [[ ! -e $MI_LOCK_PATH ]]; then (umask 077; set -o noclobber; : > "$MI_LOCK_PATH") 2>/dev/null || :; fi
-    mi_private_file "$MI_LOCK_PATH" || return 1
-    exec {fd}<>"$MI_LOCK_PATH" || return 1
-    if ! flock -n -x "$fd"; then exec {fd}>&-; mi_error 'Installation lock is busy'; return 1; fi
-    MI_LOCK_FD=$fd
-    export MI_LOCK_FD
+    if ! { [[ -d $MI_BACKUP_HOST_PATH ]] || mi_ensure_private_dir "$MI_BACKUP_HOST_PATH"; } ||
+        ! mi_backup_host_lock_acquire -x; then
+        mi_lock_release
+        return 1
+    fi
 }
 # Close only this process's descriptor; do not unlock an inherited open description.
 mi_lock_release() {
-    local fd=${MI_LOCK_FD:-}
+    local fd=${MI_LOCK_FD:-} backup_fd=${MI_BACKUP_HOST_FD:-}
     [[ $fd =~ ^[0-9]+$ && $fd -ge 10 ]] || return 1
+    if [[ $backup_fd =~ ^[0-9]+$ && $backup_fd -ge 10 &&
+          /proc/$BASHPID/fd/$backup_fd -ef $MI_BACKUP_HOST_PATH ]]; then
+        exec {backup_fd}<&-
+    fi
     exec {fd}>&-
-    unset MI_LOCK_FD
+    unset MI_LOCK_FD MI_BACKUP_HOST_FD
 }

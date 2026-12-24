@@ -16,13 +16,12 @@ mi_f_security_verify() {
     local rc
     [[ ${MI_CONFIG[TLS_MODE]} == production ]] || { mi_error 'Public release requires production TLS'; return 20; }
     mi_b_ssh_confirmed && mi_b_ufw_verify && mi_c_permissions_verify && \
-       mi_d_queue_verify && mi_d_plugins_verify && mi_e_monitor_verify && \
-       mi_e_unattended_verify || return 20
+       mi_d_queue_verify && mi_d_plugins_verify && mi_e_monitor_verify || return 20
     mi_c_tls_verify || return 20
-    if [[ ${MI_CONFIG[ENABLE_SES]} == yes ]]; then
+    if [[ -z ${MI_INSTALL_RECOVERY_RUN:-} ]] && mi_ses_inputs_present "$MI_SECRETS_DIR"; then
         mi_d_ses_verify && mi_d_rate_verify || return 20
     fi
-    if [[ ${MI_CONFIG[ENABLE_SNS]} == yes ]]; then
+    if [[ -z ${MI_INSTALL_RECOVERY_RUN:-} ]] && mi_sns_input_present "$MI_SECRETS_DIR"; then
         mi_d_sns_verify || return 20
     fi
     mi_safe_path "$MI_C_CONTROL/live" || return 20
@@ -69,7 +68,13 @@ mi_f_health_apply() {
     mi_f_latest_backup; rc=$?
     case $rc in
         0) :;;
-        10) systemctl start "$(mi_e_unit_name backup service)" || return 1;;
+        10)
+            if ! mi_e_backup_under_host_lock; then
+                /bin/bash "$MI_LIB_DIR/group-e-backup-alert.sh" initial-failed "$MI_INSTANCE" ||
+                    mi_error 'Could not deliver the initial backup alert'
+                return 1
+            fi
+            ;;
         *) return 1;;
     esac
     mi_f_health_verify
@@ -178,6 +183,13 @@ mi_f_email_apply() {
     mi_c_record f40-email-receipt "$expected"
 }
 mi_f_summary_text() {
+    local ses=manual sns=manual
+    if [[ -n ${MI_INSTALL_RECOVERY_RUN:-} ]]; then
+        ses='preserved from backup'; sns='preserved from backup'
+    else
+        if mi_ses_inputs_present "$MI_SECRETS_DIR"; then ses='configured by installer'; fi
+        if mi_sns_input_present "$MI_SECRETS_DIR"; then sns='configured by installer'; fi
+    fi
     cat <<EOF
 Mautic 7 installation summary
 Instance: $MI_INSTANCE
@@ -185,8 +197,8 @@ URL: $MI_C_URL
 Version: ${MI_CONFIG[MAUTIC_VERSION]}
 PHP: ${MI_CONFIG[PHP_VERSION]}
 Email queue: filesystem
-SES: ${MI_CONFIG[ENABLE_SES]} (rate ${MI_CONFIG[SES_RATE_LIMIT]}/s)
-SNS: ${MI_CONFIG[ENABLE_SNS]}
+SES: $ses
+SNS: $sns
 Credential email: ${MI_CONFIG[SEND_PASSWORD_EMAIL]} (encrypted S/MIME when enabled)
 Workers: email, hit (systemd)
 Timers: segments, campaigns-update, campaigns-trigger, backup, health
@@ -195,15 +207,26 @@ Application: $MI_APP_DIR
 No credentials or AWS secrets are included in this report.
 EOF
 }
-mi_f_summary_verify() {
+mi_f_summary_ready() {
     local text rc
     mi_f_cleanup_verify || return 20
     mi_f_email_status; rc=$?
     [[ $rc == 0 ]] || return "$rc"
     text=$(mi_f_summary_text) || return 20
-    mi_c_record_status f40-summary.txt "$text"; rc=$?
-    [[ $rc == 0 ]] || return "$rc"
-    mi_b_managed_status "$MI_C_CONTROL/live" "$MI_F_LIVE_TEXT"
+    mi_c_record_status f40-summary.txt "$text"
+}
+mi_f_summary_verify() {
+    local live rc marker
+    mi_state_status "$MI_STATE_DIR" f40; marker=$?
+    [[ $marker == 0 || $marker == 10 ]] || return 20
+    mi_b_managed_status "$MI_C_CONTROL/live" "$MI_F_LIVE_TEXT"; live=$?
+    [[ $live == 0 || $live == 10 ]] || return 20
+    mi_f_summary_ready; rc=$?
+    if [[ $rc == 0 ]]; then return "$live"; fi
+    [[ $rc == 10 && $live == 10 ]] || return 20
+    # A recorded pre-publication marker requires complete preparation on resume.
+    [[ $marker == 10 ]] && return 10
+    return 20
 }
 mi_f_summary_check() {
     mi_f_cleanup_verify || return 1
@@ -216,7 +239,17 @@ mi_f_summary_apply() {
     mi_f_email_apply || return 1
     text=$(mi_f_summary_text) || return 1
     mi_c_record f40-summary.txt "$text" || return 1
-    # Last irreversible step: enable public access only after all F checks.
-    mi_b_write_managed "$MI_C_CONTROL/live" "$MI_F_LIVE_TEXT" || return 1
-    mi_f_summary_verify
+    mi_f_summary_ready
 }
+
+# The dispatcher records the verified preparation before calling this hook.
+# Atomic rename is the final step of first activation, under the host lock.
+mi_f_publish_live() (
+    local path=$MI_C_CONTROL/live rc tmp
+    mi_state_status "$MI_STATE_DIR" f40 || return 1
+    mi_b_managed_status "$path" "$MI_F_LIVE_TEXT"; rc=$?
+    case $rc in 0) return 0;; 10) :;; *) return 1;; esac
+    tmp=$(mktemp -- "$MI_C_CONTROL/.mautic-installer.XXXXXXXX") || return 1
+    trap '[[ ! -e $tmp ]] || rm -f -- "$tmp"' EXIT
+    printf '%s\n' "$MI_F_LIVE_TEXT" > "$tmp" && chmod 644 "$tmp" && mv -T -- "$tmp" "$path"
+)

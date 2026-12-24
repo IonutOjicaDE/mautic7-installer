@@ -41,6 +41,14 @@ class SmtpTests(unittest.TestCase):
             smtp.assert_called_once()
             client.starttls.assert_not_called()
 
+    def test_backup_alert_has_no_attachment_or_credentials(self):
+        source = self.fields(encoded='2026-01-02\nmissed')
+        data = read_message(source, backup_alert=True)
+        message = data[-1]
+        self.assertIn('missed', message['Subject'])
+        self.assertEqual(list(message.iter_attachments()), [])
+        self.assertNotIn('test-password', message.as_string())
+
     def test_tls_failure_never_authenticates(self):
         with patch('smtplib.SMTP') as smtp:
             client = smtp.return_value.__enter__.return_value

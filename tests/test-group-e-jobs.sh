@@ -67,18 +67,38 @@ FAIL_JOB=yes expect_failure run_job a segments
 [[ $(cat "$T/a/home/scheduled-jobs/segments.success") == "$previous" ]]
 expect_failure mi_e_job_health a "$T/a/home"
 run_job a segments
-touch "$T/a/control/backup-in-progress"
-expect_failure run_job a segments
-rm -- "$T/a/control/backup-in-progress"
-touch "$T/a/control/restore-in-progress"
-expect_failure run_job a segments
-rm -- "$T/a/control/restore-in-progress"
+previous=$(cat "$T/a/home/scheduled-jobs/segments.success")
+result=$(cat "$T/a/home/scheduled-jobs/segments.result")
+rm -- "$TRACK/a.started"
+for signal in backup-in-progress restore-in-progress; do
+    (
+        # Maintenance begins while the runner is acquiring the instance lock.
+        flock() { touch "$T/a/control/$signal"; }
+        run_job a segments
+    )
+    [[ ! -e $TRACK/a.started && ! -e $T/a/home/scheduled-jobs/segments.running ]]
+    [[ $(cat "$T/a/home/scheduled-jobs/segments.success") == "$previous" ]]
+    [[ $(cat "$T/a/home/scheduled-jobs/segments.result") == "$result" ]]
+    rm -- "$T/a/control/$signal"
+done
+(
+    flock() { return 1; }
+    rc=0
+    run_job a segments || rc=$?
+    [[ $rc == 75 ]]
+)
+read -r _ code _ < "$T/a/home/scheduled-jobs/segments.result"
+[[ $code == 75 ]]
+
+# Reset the last result before testing health based on timestamps.
+run_job a segments
 now=$(date +%s)
 printf '%s\n' "$((now - 1801))" > "$T/a/home/scheduled-jobs/segments.success"
 expect_failure mi_e_job_health a "$T/a/home"
 printf '%s\n' "$now" > "$T/a/home/scheduled-jobs/segments.success"
 printf '%s\n' "$((now - 301))" > "$T/a/home/scheduled-jobs/segments.running"
-MOCK_ACTIVE=activating mi_e_job_health a "$T/a/home"
+warning=$(MOCK_ACTIVE=activating mi_e_job_health a "$T/a/home" 2>&1)
+[[ $warning == *"WARNING: segments running for "* ]]
 expect_failure mi_e_job_health a "$T/a/home"
 printf '%s\n' "$((now - 1801))" > "$T/a/home/scheduled-jobs/segments.running"
 MOCK_ACTIVE=activating expect_failure mi_e_job_health a "$T/a/home"

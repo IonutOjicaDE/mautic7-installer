@@ -7,14 +7,25 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/group-e-archive.sh"
 source "$(dirname -- "${BASH_SOURCE[0]}")/config.sh"
 [[ $EUID == 0 ]] || exit 2
 mode=backup
-if [[ $# == 2 && $1 == recover ]]; then mode=recover; shift; fi
+if [[ $# == 2 ]]; then
+    case $1 in
+        recover|under-host-lock) mode=$1; shift;;
+    esac
+fi
 [[ $# == 1 && $1 =~ ^[a-z][a-z0-9-]{0,31}$ ]] || exit 2
 instance=$1
 app=/var/www/mautic/$instance
-out=/var/backups/mautic/$instance
+out=$MI_BACKUP_HOST_PATH/$instance
 secret=/etc/mautic-installer/instances/$instance/secrets/DB_PASSWORD
 control=/var/www/mautic-control/$instance
 signal=$control/backup-in-progress
+if [[ $mode == recover && ! -e $signal && ! -L $signal ]]; then exit 0; fi
+if [[ $mode == under-host-lock ]]; then
+    [[ -n ${MI_LOCK_FD:-} && -n ${MI_BACKUP_HOST_FD:-} ]] && mi_lock_acquire ||
+        { echo 'Inherited exclusive host locks required' >&2; exit 1; }
+else
+    mi_backup_host_lock_acquire -s || exit 1
+fi
 [[ ! -e $control/restore-in-progress && ! -L $control/restore-in-progress ]] || {
     [[ $mode == recover ]] || { echo 'Restore in progress; backup blocked' >&2; exit 1; }
 }
@@ -59,6 +70,9 @@ mi_private_dir "$instance_dir" && mi_private_dir "$state" &&
 [[ $(stat -c '%u:%a' "$out") == 0:700 && $(stat -c '%u:%a' "$secret") == 0:600 ]] || exit 1
 [[ -d $control && ! -L $control && $(stat -c '%u:%a' "$control") == 0:755 &&
    -f $control/ready && ! -L $control/ready && $(stat -c '%u:%a:%h' "$control/ready") == 0:644:1 ]] || exit 1
+hash=$(printf '%s' "$instance" | sha256sum); db=m7${hash:0:24}
+gid=$(id -g "$db") || exit 1
+mi_request_lock_status "$control/request.lock" "$gid" || exit 1
 [[ ! -e $signal && ! -L $signal ]] || { echo 'Backup signal already present; run recovery' >&2; exit 1; }
 exec {backup_fd}>>"$out/.backup.lock"
 flock -n "$backup_fd" || { echo 'Backup already running' >&2; exit 1; }
@@ -84,7 +98,7 @@ owned=1
 echo 'Backup: blocking web and scheduled jobs'
 # Wait for requests that started before the signal. New requests check the signal
 # after acquiring their shared lock and cannot enter the application.
-exec {request_fd}<"$control/ready"
+exec {request_fd}<"$control/request.lock"
 flock -x -w 120 "$request_fd" || { echo 'Web requests did not finish' >&2; exit 1; }
 deadline=$((SECONDS + 1800))
 mi_e_wait_jobs "$prefix" "$deadline" || exit 1
@@ -92,7 +106,6 @@ queue=$app/var/queue
 [[ ! -L $app/var && ! -L $queue ]] || exit 1
 mi_e_drain_queues "$prefix" "$queue" "$deadline" || exit 1
 echo 'Backup: application quiesced'
-hash=$(printf '%s' "$instance" | sha256sum); db=m7${hash:0:24}
 pass=$(cat "$secret")
 [[ $pass =~ ^[a-f0-9]{64}$ ]] || exit 1
 tmp=$(mktemp -d -- "$out/.backup.XXXXXXXX")
@@ -130,7 +143,8 @@ for path in "${paths[@]}"; do
     mi_safe_path "$path" && [[ -e $path ]] || { echo "Missing or unsafe managed path: $path" >&2; exit 1; }
     printf '%s\0' "${path#/}" >> "$tmp/paths"
 done
-tar --create --gzip --file="$tmp/installer.tar.gz" -C / --null --files-from="$tmp/paths"
+tar --create --gzip --file="$tmp/installer.tar.gz" --exclude="${state#/}/backup-alerts" \
+    -C / --null --files-from="$tmp/paths"
 tar --list --gzip --file="$tmp/installer.tar.gz" >/dev/null
 # All source data is captured. Resume service before checksum and retention I/O.
 exec {request_fd}<&-

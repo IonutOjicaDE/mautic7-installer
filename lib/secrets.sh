@@ -3,6 +3,10 @@
 MI_SECRETS_LOADED=1
 source "$(dirname -- "${BASH_SOURCE[0]}")/common.sh" || return 1
 mi_valid_secret_name() { [[ $1 =~ ^[A-Z][A-Z0-9_]{0,63}$ ]]; }
+mi_ses_inputs_present() {
+    mi_secret_get "$1" SES_ACCESS_KEY_ID >/dev/null && mi_secret_get "$1" SES_SECRET_ACCESS_KEY >/dev/null
+}
+mi_sns_input_present() { mi_secret_get "$1" SNS_TOPIC_ARN >/dev/null; }
 # Secrets are single-line literal values. Never log the returned value.
 mi_secret_get() {
     set +x

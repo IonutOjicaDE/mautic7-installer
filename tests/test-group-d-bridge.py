@@ -30,12 +30,20 @@ class PayloadTests(unittest.TestCase):
         self.assertIn("test%2Fkey:secret%2Bvalue@", dsn)
         self.assertIn("ratelimit=12", dsn)
 
-    def test_sns_and_invalid_inputs(self):
+    def test_sns_values_are_passed_through(self):
         sns = self.payload("sns", "arn:aws:sns:eu-central-1:123456789012:test\n")
         self.assertEqual(sns.returncode, 0)
         self.assertEqual(len(json.loads(sns.stdout)["amazon_ses_sns_topic_arns"]), 1)
-        for mode, data in [("sns", "invalid\n"), ("ses", "\nsecret\nregion\n12\n"),
-                           ("ses", "key\nsecret\nregion\ninvalid\n"), ("bad", "")]:
+        fifo = self.payload("sns", "arn:aws:sns:eu-central-1:123456789012:test.fifo\n")
+        self.assertEqual(fifo.returncode, 0)
+        for value in ["custom topic", "arn:aws:sns:incomplete"]:
+            result = self.payload("sns", value + "\n")
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(json.loads(result.stdout)["amazon_ses_sns_topic_arns"], [value])
+        ses = self.payload("ses", "key\nsecret\nregion value\nrate value\n")
+        self.assertIn("region=region%20value&ratelimit=rate%20value", json.loads(ses.stdout)["mailer_dsn"])
+        for mode, data in [("sns", "\n"), ("sns", "first\nsecond\n"),
+                           ("ses", "\nsecret\nregion\n12\n"), ("bad", "")]:
             with self.subTest(mode=mode):
                 result = self.payload(mode, data)
                 self.assertNotEqual(result.returncode, 0)
@@ -80,6 +88,42 @@ class PhpBridgeTests(unittest.TestCase):
                 self.assertNotIn("fixture-secret", result.stdout + result.stderr)
         missing = self.bridge("inspect", "{}", self.config.with_name("missing.php"))
         self.assertEqual(missing.returncode, 2)
+
+    def test_effective_reads_booted_production_settings(self):
+        release = self.config.parent
+        console = release / "app" / "console-application.php"
+        console.parent.mkdir()
+        console.write_text(r"""<?php
+namespace Mautic\CoreBundle\Helper;
+class CoreParametersHelper {
+    public function __construct(private array $container) {}
+    public function get(string $key): mixed { return $this->container[$key] ?? null; }
+}
+if ($argv !== ['console', '--env=prod', '--no-debug']) {
+    throw new \RuntimeException('Expected production console bootstrap');
+}
+return new class {
+    public function getKernel(): object {
+        return new class {
+            private bool $booted = false;
+            public function boot(): void { $this->booted = true; }
+            public function getContainer(): array {
+                if (!$this->booted) {
+                    throw new \RuntimeException('Kernel must boot first');
+                }
+                return ['mailer_dsn' => 'effective-secret'];
+            }
+        };
+    }
+};
+""", encoding="utf-8")
+        self.config.write_text("<?php $parameters = ['mailer_dsn' => 'file-secret'];\n",
+                               encoding="utf-8")
+        for value, expected in [("effective-secret", 0), ("file-secret", 10)]:
+            with self.subTest(expected=expected):
+                result = self.bridge("effective", json.dumps({"mailer_dsn": value}), release)
+                self.assertEqual(result.returncode, expected)
+                self.assertEqual(result.stdout + result.stderr, "")
 
 
 if __name__ == "__main__":

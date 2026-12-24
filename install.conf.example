@@ -14,8 +14,6 @@ SSH_KEY_ACCESS_CONFIRMED=no
 # Required before first Sury keyring install; obtain and verify independently.
 SURY_KEYRING_SHA256=
 # Enable SES/SNS for the default first-install profile; provide secrets separately.
-ENABLE_SES=yes
-ENABLE_SNS=yes
 SES_REGION=eu-central-1
 SES_RATE_LIMIT=12
 ENABLE_ADMINER=no
@@ -23,16 +21,13 @@ ENABLE_ADMINER=no
 # /etc/mautic-installer/instances/INSTANCE_ID/recipient-cert.pem
 # The recipient must possess the matching private key outside this VPS.
 SEND_PASSWORD_EMAIL=no
-# Final credential email uses authenticated SMTP independently of SES.
-# Set these when SEND_PASSWORD_EMAIL=yes. Use starttls (usually 587) or tls (usually 465).
+# SMTP is required for backup alerts, including when SEND_PASSWORD_EMAIL=no.
+# Use starttls (usually 587) or tls (usually 465).
 SMTP_HOST=smtp.example.com
 SMTP_PORT=587
 SMTP_SECURITY=starttls
 SMTP_FROM=admin@example.com
 # Store SMTP_USERNAME and SMTP_PASSWORD in the private instance secrets directory.
-# Optional daily PHP update notifications, once per VPS. Requires SES and
-# EMAIL_RECIPIENT. PHP updates still require explicit SSH approval.
-SEND_PHP_UPDATE_EMAIL=no
 EMAIL_RECIPIENT=admin@example.com
 BACKUP_TARGET=local
 # Required by group C; obtain version and SHA-256 from https://getcomposer.org/download/.

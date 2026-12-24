@@ -4,6 +4,7 @@ setup() {
     export MI_TEST_ROOT="$BATS_TEST_TMPDIR"
     export MI_TEST_REPO
     MI_TEST_REPO=$(cd -- "$BATS_TEST_DIRNAME/.." && pwd -P)
+    mkdir -p "$MI_TEST_ROOT/state"
 }
 
 verify_plugin_fixture() {
@@ -32,15 +33,16 @@ verify_plugin_fixture() {
 
 @test "recorded plugin verifies under nounset" {
     export MI_TEST_RECORD_STATUS=0
+    touch "$MI_TEST_ROOT/state/d20-filesystem-queue-digest"
     mkdir -p "$MI_TEST_ROOT/plugin/Config"
     printf "'version' => '1.1.0'\n" > "$MI_TEST_ROOT/plugin/Config/config.php"
     run verify_plugin_fixture
     [ "$status" -eq 0 ]
 }
 
-@test "incomplete unrecorded plugin is rejected" {
+@test "incomplete unrecorded plugin requires replacement" {
     export MI_TEST_RECORD_STATUS=10
     mkdir -p "$MI_TEST_ROOT/plugin"
     run verify_plugin_fixture
-    [ "$status" -eq 20 ]
+    [ "$status" -eq 10 ]
 }

@@ -13,7 +13,7 @@ cp "$BASE/install.sh" "$T/project/" || exit 1
 cp "$BASE/modules/manifest.conf" "$BASE/modules/"a*.sh "$T/project/modules/" || exit 1
 # Change paths only in disposable copies. Host-probe commands are mocked below.
 sed -i "s|/etc/mautic-installer|$T/etc|g; s|/var/lib/mautic-installer|$T/state|g; s|/var/log/mautic-installer|$T/log|g; s|/var/www/mautic|$T/app|g" "$T/project/install.sh" "$T/project/lib/module.sh" || exit 1
-sed -i "s|/run/mautic-installer/install.lock|$T/lock/install.lock|g" "$T/project/lib/common.sh" || exit 1
+sed -i "s|/run/mautic-installer/install.lock|$T/lock/install.lock|g; s|/var/backups/mautic|$T/backup|g" "$T/project/lib/common.sh" || exit 1
 sed -i "s|/etc/os-release|$T/os-release|g; s|/proc/1/comm|$T/init|g; s|/proc/meminfo|$T/meminfo|g" "$T/project/lib/group-a.sh" || exit 1
 cat > "$T/bin/dpkg" <<'MOCK'
 #!/bin/bash
@@ -92,7 +92,7 @@ for id in a10 a20 a30; do expect 0 run "$id" verify; done
 expect 10 run a40 verify
 for p in state log lock etc apt-called; do expect 0 test ! -e "$T/$p"; done
 # Fail-closed host checks; accept future managed listeners for reruns.
-printf 'ID=debian\nVERSION_ID=12\n' > "$T/os-release"; expect 20 run a10 verify; reset_host
+printf 'ID=debian\nVERSION_ID=12\n' > "$T/os-release"; expect 0 run a10 verify; reset_host
 printf 'x86\n' > "$T/arch"; expect 20 run a10 verify; reset_host
 printf 'arm64\n' > "$T/arch"; expect 0 run a10 verify; reset_host
 printf 'supervisord\n' > "$T/init"; expect 20 run a10 verify; reset_host
@@ -127,6 +127,11 @@ chmod 700 "$T/etc/instances/demo" || exit 1
 partial_hash=$(sha256sum "$S/DB_PASSWORD") || exit 1
 # The partial project supports selected modules, but never a full install.
 expect 20 install_run
+sed -i "s|/var/www/mautic-control|$T/control|g" "$T/project/lib/state.sh" || exit 1
+# Seed a running session for isolated module tests.
+mkdir -p -m 700 "$T/state/_host" || exit 1
+printf 'schema=1 instance=demo phase=running\n' > "$T/state/_host/install-session"
+chmod 600 "$T/state/_host/install-session"
 for id in a10 a20 a30 a40; do expect 0 install_run --module "$id"; done
 for id in a10 a20 a30 a40; do expect 0 test -f "$T/state/demo/$id.verified"; done
 expect 0 run a40 verify

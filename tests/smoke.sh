@@ -64,12 +64,20 @@ expect 0 mi_log INFO "secret=$first"
 expect 1 grep -Fq "$first" "$T/log/install.log"
 expect 0 grep -Fq '[REDACTED]' "$T/log/install.log"
 MI_LOCK_PATH=$T/lock/install.lock
+MI_BACKUP_HOST_PATH=$T/backup
+export TEST_BACKUP_HOST_PATH=$MI_BACKUP_HOST_PATH
 expect 0 mi_lock_acquire
 # Same inherited file description may be used by a child.
-expect 0 bash -c 'source "$1/lib/common.sh"; MI_LOCK_PATH=$2; mi_lock_acquire' _ "$BASE" "$MI_LOCK_PATH"
+expect 0 bash -c 'source "$1/lib/common.sh"; MI_LOCK_PATH=$2; MI_BACKUP_HOST_PATH=$TEST_BACKUP_HOST_PATH; mi_lock_acquire' _ "$BASE" "$MI_LOCK_PATH"
 # Independent contender must fail, even though its parent still holds the FD.
 expect 1 env -u MI_LOCK_FD bash -c 'source "$1/lib/common.sh"; MI_LOCK_PATH=$2; mi_lock_acquire' _ "$BASE" "$MI_LOCK_PATH"
+expect 1 env -u MI_BACKUP_HOST_FD bash -c 'source "$1/lib/common.sh"; MI_BACKUP_HOST_PATH=$TEST_BACKUP_HOST_PATH; mi_backup_host_lock_acquire -s' _ "$BASE"
 expect 0 mi_lock_release
+(
+    expect 0 mi_backup_host_lock_acquire -s
+    expect 0 env -u MI_BACKUP_HOST_FD bash -c 'source "$1/lib/common.sh"; MI_BACKUP_HOST_PATH=$TEST_BACKUP_HOST_PATH; mi_backup_host_lock_acquire -s' _ "$BASE"
+    expect 1 env -u MI_BACKUP_HOST_FD bash -c 'source "$1/lib/common.sh"; MI_LOCK_PATH=$2; MI_BACKUP_HOST_PATH=$TEST_BACKUP_HOST_PATH; mi_lock_acquire' _ "$BASE" "$MI_LOCK_PATH"
+) || exit 1
 expect 0 mi_lock_acquire
 expect 0 mi_lock_release
 # Test actual dispatcher with isolated storage via an explicit test shim.
@@ -78,6 +86,10 @@ cat > "$T/module.sh" <<'MOD'
 set -u -o pipefail
 source "$BASE/lib/module.sh" || exit 1
 MI_LOCK_PATH=$T/lock/install.lock
+MI_BACKUP_HOST_PATH=$TEST_BACKUP_HOST_PATH
+# The dispatcher unit test supplies a running session without host state.
+mi_install_session_status() { return 0; }
+mi_install_live_exists() { return 1; }
 mi_state_init() { MI_STATE_DIR=$T/module-state; MI_LOG_DIR=$T/module-log; mi_ensure_private_dir "$MI_STATE_DIR"; }
 check() { [[ ! -e $T/check-fail ]]; }
 verify() { [[ -e $T/verify-error ]] && return 20; [[ -e $T/desired ]] && return 0; return 10; }

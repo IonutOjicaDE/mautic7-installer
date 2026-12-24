@@ -11,7 +11,6 @@ mi_e_paths() {
     MI_E_HEALTH_TOOL=$MI_LIB_DIR/group-e-health.sh
     MI_E_JOB_TOOL=$MI_LIB_DIR/group-e-job.sh
     MI_E_BACKUP_PATH=$MI_BACKUP_DIR
-    MI_E_UNATTENDED=/etc/apt/apt.conf.d/52mautic-installer-unattended
 }
 mi_e_services() {
     MI_E_WORKERS=(email hit)
@@ -20,6 +19,9 @@ mi_e_services() {
 }
 mi_e_unit_name() { printf '%s-%s.%s' "$MI_E_PREFIX" "$1" "$2"; }
 mi_e_unit_file() { printf '%s/%s' "$MI_E_UNIT_DIR" "$(mi_e_unit_name "$1" "$2")"; }
+mi_e_backup_under_host_lock() {
+    timeout --signal=TERM --kill-after=90 3600 /bin/bash "$MI_E_BACKUP_TOOL" under-host-lock "$MI_INSTANCE"
+}
 mi_e_unit_status() {
     local file content rc
     file=$(mi_e_unit_file "$1" "$2") || return 20
@@ -101,20 +103,23 @@ EOF
 [Unit]
 Description=Mautic 7 $MI_INSTANCE local protected backup
 ConditionPathExists=!/var/www/mautic-control/$MI_INSTANCE/restore-in-progress
+ConditionPathExists=/var/www/mautic-control/$MI_INSTANCE/live
 After=mariadb.service
 [Service]
 Type=oneshot
 User=root
 Group=root
 UMask=0077
+ExecStartPre=/bin/bash $MI_LIB_DIR/group-e-backup-alert.sh start $MI_INSTANCE
 ExecStart=/bin/bash $MI_E_BACKUP_TOOL $MI_INSTANCE
-ExecStopPost=/bin/bash $MI_E_BACKUP_TOOL recover $MI_INSTANCE
+ExecStopPost=/bin/bash $MI_LIB_DIR/group-e-backup-alert.sh finish $MI_INSTANCE
 TimeoutStartSec=3600
+TimeoutStopSec=150
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectHome=yes
 ProtectSystem=strict
-ReadWritePaths=$MI_E_BACKUP_PATH /var/www/mautic-control/$MI_INSTANCE
+ReadWritePaths=$MI_E_BACKUP_PATH /var/www/mautic-control/$MI_INSTANCE $MI_STATE_DIR/backup-alerts
 EOF
         ;;
       backup-recovery:service)
@@ -148,11 +153,13 @@ User=root
 Group=root
 UMask=0077
 ExecStart=/bin/bash $MI_E_HEALTH_TOOL $MI_INSTANCE
+ExecStartPre=/bin/bash $MI_LIB_DIR/group-e-backup-alert.sh check $MI_INSTANCE
 TimeoutStartSec=90
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectHome=yes
 ProtectSystem=strict
+ReadWritePaths=$MI_STATE_DIR/backup-alerts
 EOF
         ;;
       segments:timer|campaigns-update:timer|campaigns-trigger:timer|backup:timer|health:timer)
@@ -160,7 +167,7 @@ EOF
           segments) schedule='OnCalendar=*:0/5';;
           campaigns-update) schedule='OnCalendar=*:1/5';;
           campaigns-trigger) schedule='OnCalendar=*:2/5';;
-          backup) schedule='OnCalendar=*-*-* 02:15:00';;
+          backup) schedule='OnCalendar=*-*-* 02:15:00 UTC';;
           health) schedule='OnCalendar=*:0/10';;
         esac
         cat <<EOF
@@ -248,15 +255,14 @@ mi_e_backup_dir_status() {
 mi_e_backup_config_text() {
     local key
     for key in $(printf '%s\n' "${!MI_CONFIG[@]}" | LC_ALL=C sort); do
-        # Preserve existing snapshots when the new optional setting is disabled.
-        [[ $key != SEND_PHP_UPDATE_EMAIL || ${MI_CONFIG[$key]} != no ]] || continue
         printf '%s=%s\n' "$key" "${MI_CONFIG[$key]}"
     done
 }
 mi_e_backup_metadata_status() {
     local snapshot=$MI_INSTANCE_DIR/backup-install.conf policy=$MI_INSTANCE_DIR/backup-retention.conf missing=0
     if [[ -e $snapshot || -L $snapshot ]]; then
-        mi_private_file "$snapshot" && cmp -s -- "$snapshot" <(mi_e_backup_config_text) || return 20
+        mi_private_file "$snapshot" &&
+            cmp -s <(sed '/^ENABLE_SES=/d; /^ENABLE_SNS=/d; /^SEND_PHP_UPDATE_EMAIL=/d' "$snapshot") <(mi_e_backup_config_text) || return 20
     else missing=1; fi
     if [[ -e $policy || -L $policy ]]; then
         mi_private_file "$policy" && python3 "$MI_LIB_DIR/backup-catalog.py" policy "$policy" || return 20
@@ -277,6 +283,9 @@ mi_e_backup_metadata_apply() {
 }
 mi_e_backup_verify() {
     local rc
+    mi_e_backup_smtp_check || return 20
+    if [[ ! -e $MI_STATE_DIR/backup-alerts && ! -L $MI_STATE_DIR/backup-alerts ]]; then return 10; fi
+    mi_private_dir "$MI_STATE_DIR/backup-alerts" || return 20
     mi_c_db_verify && mi_c_permissions_verify || return 20
     mi_e_backup_dir_status; rc=$?
     [[ $rc == 0 ]] || return "$rc"
@@ -288,12 +297,19 @@ mi_e_backup_verify() {
         systemctl is-active --quiet "$(mi_e_unit_name backup-recovery service)" || return 20
     mi_e_all_unit_verify backup
 }
+mi_e_backup_smtp_check() {
+    mi_config_smtp_validate &&
+        mi_secret_get "$MI_SECRETS_DIR" SMTP_USERNAME >/dev/null &&
+        mi_secret_get "$MI_SECRETS_DIR" SMTP_PASSWORD >/dev/null ||
+        { mi_error 'Configure mandatory backup alert SMTP settings and secrets'; return 1; }
+}
 mi_e_backup_check() {
     mi_c_permissions_verify && mi_c_db_verify && mi_require_commands tar gzip mariadb-dump systemctl flock python3 && \
-        mi_c_allow_missing mi_e_backup_verify
+        mi_e_backup_smtp_check && mi_c_allow_missing mi_e_backup_verify
 }
 mi_e_backup_apply() {
-    mi_ensure_private_dir "$MI_E_BACKUP_PATH" && mi_e_backup_metadata_apply && mi_e_unit_apply backup-recovery service &&
+    mi_ensure_private_dir "$MI_E_BACKUP_PATH" && mi_ensure_private_dir "$MI_STATE_DIR/backup-alerts" &&
+        mi_e_backup_metadata_apply && mi_e_unit_apply backup-recovery service &&
         systemctl daemon-reload && systemctl enable --now "$(mi_e_unit_name backup-recovery service)" &&
         mi_e_all_unit_apply backup
 }
@@ -335,83 +351,3 @@ mi_e_monitor_verify() {
 }
 mi_e_monitor_check() { mi_e_timers_verify && mi_e_backup_verify && mi_e_logrotate_verify && mi_c_allow_missing mi_e_monitor_verify; }
 mi_e_monitor_apply() { mi_e_all_unit_apply health; }
-mi_e_unattended_text() {
-    cat <<'EOF'
-// Managed by mautic7-installer. Only the standard Debian security origin.
-APT::Periodic::Update-Package-Lists "1";
-APT::Periodic::Unattended-Upgrade "1";
-Unattended-Upgrade::Origins-Pattern {
-    "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
-};
-Unattended-Upgrade::Automatic-Reboot "false";
-EOF
-}
-mi_e_php_update_unit_text() {
-    case $1 in
-        service) cat <<EOF
-[Unit]
-Description=Mautic host PHP update monitor
-[Service]
-Type=oneshot
-User=root
-UMask=0077
-ExecStart=/bin/bash $MI_LIB_DIR/../php-update.sh --monitor
-TimeoutStartSec=1800
-EOF
-        ;;
-        timer) cat <<'EOF'
-[Unit]
-Description=Daily Mautic host PHP update monitor
-[Timer]
-OnCalendar=daily
-Persistent=true
-RandomizedDelaySec=30m
-Unit=mautic7-php-updates.service
-[Install]
-WantedBy=timers.target
-EOF
-        ;;
-        *) return 2;;
-    esac
-}
-mi_e_php_update_verify() {
-    local type text rc missing=0
-    for type in service timer; do
-        text=$(mi_e_php_update_unit_text "$type") || return 20
-        mi_b_managed_status "$MI_E_UNIT_DIR/mautic7-php-updates.$type" "$text"; rc=$?
-        case $rc in 0);; 10) missing=1;; *) return 20;; esac
-    done
-    if [[ ${MI_CONFIG[SEND_PHP_UPDATE_EMAIL]:-no} == yes ]]; then
-        /bin/bash "$MI_LIB_DIR/../php-update.sh" --verify-sender "$MI_INSTANCE"; rc=$?
-        case $rc in 0);; 10) missing=1;; *) return 20;; esac
-    fi
-    (( missing == 0 )) || return 10
-    systemctl is-enabled --quiet mautic7-php-updates.timer &&
-        systemctl is-active --quiet mautic7-php-updates.timer || return 20
-}
-mi_e_php_update_apply() {
-    local type text
-    if [[ ${MI_CONFIG[SEND_PHP_UPDATE_EMAIL]:-no} == yes ]]; then
-        /bin/bash "$MI_LIB_DIR/../php-update.sh" --configure-sender "$MI_INSTANCE" || return 1
-    fi
-    for type in service timer; do
-        text=$(mi_e_php_update_unit_text "$type") &&
-            mi_b_write_managed "$MI_E_UNIT_DIR/mautic7-php-updates.$type" "$text" || return 1
-    done
-    systemctl daemon-reload && systemctl enable --now mautic7-php-updates.timer
-}
-mi_e_unattended_verify() {
-    local text rc
-    text=$(mi_e_unattended_text) || return 20
-    mi_b_packages unattended-upgrades || return 10
-    mi_b_managed_status "$MI_E_UNATTENDED" "$text"; rc=$?
-    [[ $rc == 0 ]] || return "$rc"
-    mi_e_php_update_verify
-}
-mi_e_unattended_check() { mi_b_ready && mi_require_commands apt-get systemctl && mi_c_allow_missing mi_e_unattended_verify; }
-mi_e_unattended_apply() {
-    local text
-    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends unattended-upgrades || return 1
-    text=$(mi_e_unattended_text) && mi_b_write_managed "$MI_E_UNATTENDED" "$text" || return 1
-    unattended-upgrade --dry-run >/dev/null 2>&1 && mi_e_php_update_apply
-}

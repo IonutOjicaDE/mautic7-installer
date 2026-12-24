@@ -7,14 +7,54 @@
 - `f30` deletes only root-owned, mode-0600 orphan atomic `.tmp.*` files directly inside the instance's private installer state directory. It does not recursively remove directories, queue files, backups, secrets or generic `/tmp` files.
 - `f40` writes a redacted summary and enables the existing public Nginx gate. Enabled credential delivery is attempted first. The summary and public activation are withheld if sending fails.
 
+## Recovery after an interruption
+
+On first activation, `f40` verifies the summary, the email outcome and local
+health before recording `f40.verified`. It publishes the public `live` marker
+with a same-directory atomic rename before recording the completed installation session. If the run stops
+after recording `f40.verified` but before publishing `live`, `--resume`
+rechecks the prepared state before publishing it. If the rename already
+committed, further installation is refused. Inspect the active instance manually. Before activation, resume reuses a
+matching SMTP receipt. Keep the receipt and intent even when the public gate is
+still closed.
+
+A stopped atomic write can leave a root-owned mode-0600 `.tmp.*` file in the
+instance state directory. A recorded `f30` stage then stops the early
+`--resume` verification. With the f20 prerequisites healthy, run:
+
+```bash
+sudo bash install.sh --instance INSTANCE_ID --module f30
+sudo bash install.sh --instance INSTANCE_ID --resume
+```
+
+Pass the same `--config` path to both commands when using a non-default
+configuration. If the targeted cleanup rejects an entry, retain it for manual
+review. A symlink, directory, hard-linked file or file with unexpected
+ownership or mode requires review.
+
+## Recover a missing c80 marker on an active instance
+
+```bash
+sudo bash install.sh --instance INSTANCE_ID --module c80
+```
+
+For a fresh installation with a non-default configuration, pass the original
+`--config` path. Recovery from a backup uses the configuration recorded by the
+installer for that recovery.
+
+The command takes the host lock and verifies activation, web and TLS
+configuration, sealed application permissions, and the private login probe.
+It recreates only a missing `c80.verified` marker. A valid marker is retained.
+A malformed marker or failed verification stops the repair. The public gate
+and application permissions stay as they were.
+
 ## Encrypted credential email
 
 Configure `SEND_PASSWORD_EMAIL=yes`, `EMAIL_RECIPIENT`, `SMTP_HOST`,
 `SMTP_PORT`, `SMTP_SECURITY` and `SMTP_FROM`. Use `starttls` (usually port
 587) or `tls` (implicit TLS, usually port 465). The server must support
 authentication and present a trusted certificate matching its hostname.
-SMTP is independent of `ENABLE_SES`, which still controls Mautic's SES
-integration and optional PHP update notifications.
+SMTP is independent of Mautic's SES integration.
 
 Provide `SMTP_USERNAME` and `SMTP_PASSWORD` as separate single-line,
 root-owned mode-0600 files in

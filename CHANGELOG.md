@@ -1,4 +1,39 @@
 # Changelog
+## Unreleased
+
+- E-03: Require SMTP for backup alerts and report each failed or missed scheduled backup once.
+
+- Run the initial APT update and upgrade during provisioning. Disable periodic APT actions and remove the PHP update monitor, notifications and approval workflow.
+
+- Configure SES and SNS when their inputs are supplied. Preserve mail settings entered in Mautic when recovering a backup.
+
+- D-02: Resume interrupted Group D configuration changes by refreshing the production cache and checking Mautic runtime settings before continuing.
+
+- D-01: Check plugin requirements against the installed Mautic release and PHP before activation.
+
+- C2 C-02: Restrict installer login probes to a private Unix socket on fresh installations and fresh-host restores.
+- B-04: Append module timings, requesting stages and exit codes to the installation journal with a separate run ID for each invocation.
+
+- B-01: Allow `install.sh --module c80` to recreate a missing permissions verification marker on an active instance after live checks.
+
+- Recover backups through `install.sh` on a clean host, retaining archived SES/SNS settings. Report an existing Mautic path or managed database before recovery. Remove the standalone restore utility.
+- Show backups and the recorded session when the installer runs without arguments. Resume the recorded configuration or backup after an explicit selection. Stop is the default.
+- Detect local backup sets on a fresh host and require confirmation before starting installation or recovery. Restore a selected instance privately and require separate approval to start workers and publish it.
+- Replace incomplete plugin publications from validated staging during a running installation.
+- Restrict installation to one host-wide session, allowing recovery before activation and refusing further installation after completion.
+- Remove the Debian version check from preflight; Debian 13 remains the target.
+- C2 A-01: Load the job and queue quiesce helpers during managed-instance restore.
+- C2 A-03: Defer jobs during backup and restore without recording a job failure or success.
+- C2 A-04: Coordinate backups and backup recovery with installer, PHP update and restore operations.
+- C2 C-01: Reject duplicate managed hostnames before publishing a vhost.
+- C2 C-02: Restrict pre-activation application probes to a root-private Nginx socket.
+- C2 C-03: Restrict each request lock to root and the instance runtime group.
+- C2 B-01 and B-02: Recover missing installation markers after verifying the existing application and activation state.
+- C2 F-01: Publish the public gate atomically after recording verified finalization.
+- C2 F-03: Document targeted recovery of abandoned installer staging files.
+- C2 B-03: Review the plugin registry only when the enabled execution plan requires plugin installation.
+- C2 D-05: Reject incomplete SNS topic ARNs before writing the callback allowlist.
+
 ## 0.8.1 - Audit
 - A-10: Send optional final credential emails through authenticated TLS SMTP with user-provided credentials, independently of SES. Document manual reconciliation.
 - A-09: Consolidate implementation and audit status in the roadmap and refresh repository guidance.

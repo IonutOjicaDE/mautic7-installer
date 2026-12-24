@@ -298,13 +298,13 @@ mi_c_deploy_apply() (
 )
 
 # c50: one pool and one managed vhost per instance. The public gate is not
-# opened by group C. The local gate is opened only after config sealing (c80).
+# opened by group C. The private probe gate opens after config sealing (c80).
 mi_c_web_texts() {
-    local public_rule= http_body= cookie_secure=0
+    local public_rule= http_body= cookie_secure=0 probe_https="''"
     if [[ ${MI_CONFIG[TLS_MODE]} == production ]]; then
         public_rule="    if (-f $MI_C_CONTROL/live) { set \$mi_block 0; }"
     fi
-    if [[ ${MI_CONFIG[TLS_MODE]} != disabled ]]; then cookie_secure=1; fi
+    if [[ ${MI_CONFIG[TLS_MODE]} != disabled ]]; then cookie_secure=1; probe_https=on; fi
     MI_C_ROUTE_TEXT=$(cat <<NGINX
 # Managed by mautic7-installer. Only the exact front controller executes PHP.
     root $MI_APP_DIR;
@@ -313,7 +313,7 @@ mi_c_web_texts() {
     disable_symlinks on from=\$document_root;
     add_header X-Content-Type-Options nosniff always;
     set \$mi_block 1;
-    if (\$remote_addr ~ "^(127\\.0\\.0\\.1|::1)$") { set \$mi_block 0; }
+    if (\$mi_installer_socket = 1) { set \$mi_block 0; }
 $public_rule
     if (!-f $MI_C_CONTROL/ready) { set \$mi_block 1; }
     if (-f $MI_C_CONTROL/backup-in-progress) { return 503; }
@@ -326,6 +326,7 @@ $public_rule
     location = /index.php {
         if (\$mi_block = 1) { return 503; }
         include fastcgi_params;
+        fastcgi_param HTTPS \$mi_probe_https if_not_empty;
         fastcgi_param SCRIPT_FILENAME \$document_root/index.php;
         fastcgi_param HTTP_AUTHORIZATION \$http_authorization;
         fastcgi_param HTTP_PROXY "";
@@ -360,7 +361,7 @@ $public_rule
 NGINX
     ) || return 1
     if [[ ${MI_CONFIG[TLS_MODE]} == disabled ]]; then
-        http_body="    include $MI_C_ROUTES;"
+        http_body=$(printf '    set $mi_installer_socket 0;\n    set $mi_probe_https %s;\n    include %s;' "''" "$MI_C_ROUTES")
     else
         http_body=$(cat <<NGINX
     location = /__mautic_installer_probe {
@@ -385,6 +386,13 @@ server {
     listen [::]:80;
     server_name ${MI_CONFIG[DOMAIN]};
 $http_body
+}
+server {
+    listen unix:$MI_C_CONTROL/probe/http.sock;
+    server_name ${MI_CONFIG[DOMAIN]};
+    set \$mi_installer_socket 1;
+    set \$mi_probe_https $probe_https;
+    include $MI_C_ROUTES;
 }
 NGINX
     ) || return 1
@@ -423,30 +431,71 @@ server {
     ssl_certificate $MI_C_CERTDIR/fullchain.pem;
     ssl_certificate_key $MI_C_CERTDIR/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
+    set \$mi_installer_socket 0;
+    set \$mi_probe_https '';
     include $MI_C_ROUTES;
 }
 NGINX
     ) || return 1
 }
+mi_c_hostname_available() {
+    local file domain attributes rc
+    domain=${MI_CONFIG[DOMAIN]}
+    for file in "${MI_C_HTTP%/*}"/mautic-installer-*.conf; do
+        [[ -e $file || -L $file ]] || continue
+        [[ $file != "$MI_C_HTTP" ]] || continue
+        mi_safe_path "$file" && [[ -f $file ]] || return 1
+        if [[ $file == "$MI_C_HTTPS" ]] &&
+            cmp -s -- "$file" <(printf '%s\n' "$MI_C_HTTPS_TEXT"); then
+            continue
+        fi
+        attributes=$(awk -v domain="$domain" '
+            $1 == "server_name" {
+                for (i = 2; i <= NF; i++) {
+                    name = tolower($i)
+                    sub(/[.;]+$/, "", name)
+                    if (name == domain) print "duplicate"
+                    if ($i ~ /;$/) break
+                }
+            }
+        ' "$file"); rc=$?
+        [[ $rc == 0 ]] || return 1
+        [[ -z $attributes ]] || { mi_error "Hostname $domain is already assigned in $file"; return 1; }
+    done
+}
 mi_c_control_status() {
-    local ready live
+    local ready live marker
     mi_c_public_dir_status "$MI_C_CONTROL" || return $?
     mi_b_managed_status "$MI_C_CONTROL/ready" "$MI_C_READY_TEXT"; ready=$?
     mi_b_managed_status "$MI_C_CONTROL/live" "schema=1 instance=$MI_INSTANCE live=yes"; live=$?
     [[ $ready == 0 || $ready == 10 ]] && [[ $live == 0 || $live == 10 ]] || return 20
     if [[ $ready == 0 ]]; then mi_c_record_status c70.complete "$MI_C_INSTALL_TEXT" || return 20; fi
     if [[ $live == 0 ]]; then
-        [[ $ready == 0 && ${MI_CONFIG[TLS_MODE]} == production ]] && mi_state_status "$MI_STATE_DIR" c80 || return 20
+        [[ $ready == 0 && ${MI_CONFIG[TLS_MODE]} == production ]] || return 20
+        mi_state_status "$MI_STATE_DIR" c80; marker=$?
+        case $marker in
+            0) :;;
+            10)
+                mi_state_status "$MI_STATE_DIR" f40 && mi_c_identity_status &&
+                    mi_c_archive permissions "$MI_APP_DIR" "$MI_C_UID" "$MI_C_GID" sealed || return 20;;
+            *) return 20;;
+        esac
     fi
     return 0
 }
 mi_c_web_files() {
     local missing=no rc path text
     mi_c_web_texts || return 20
+    mi_c_hostname_available || return 20
     for path in "$MI_C_CONTROL" "$MI_C_ACME"; do
         mi_c_public_dir_status "$path"; rc=$?
         case $rc in 0);; 10) missing=yes;; *) return 20;; esac
     done
+    if [[ -e $MI_C_CONTROL/probe || -L $MI_C_CONTROL/probe ]]; then
+        mi_private_dir "$MI_C_CONTROL/probe" || return 20
+    else
+        missing=yes
+    fi
     mi_c_control_status; rc=$?
     case $rc in 0);; 10) missing=yes;; *) return 20;; esac
     for path in "$MI_C_POOL" "$MI_C_ROUTES" "$MI_C_HTTP"; do
@@ -463,7 +512,9 @@ mi_c_http_probe() {
     [[ $output == "$MI_INSTANCE" ]]
 }
 mi_c_web_verify() {
+    mi_c_identity_status || return 20
     mi_c_web_files || return $?
+    mi_request_lock_status "$MI_C_CONTROL/request.lock" "$MI_C_GID" || return $?
     mi_c_as_user test -r "$MI_LIB_DIR/group-c-web-guard.php" || return 20
     "$MI_C_FPM" -t && nginx -t || return 20
     mi_b_service "$MI_C_FPM_SERVICE" || return $?
@@ -471,6 +522,8 @@ mi_c_web_verify() {
     [[ ! -L $MI_C_SOCKET ]] || return 20
     [[ -e $MI_C_SOCKET ]] || return 10
     [[ -S $MI_C_SOCKET && $(stat -c '%U:%G:%a' -- "$MI_C_SOCKET") == www-data:www-data:660 ]] || return 20
+    [[ ! -L $MI_C_CONTROL/probe/http.sock ]] || return 20
+    [[ -S $MI_C_CONTROL/probe/http.sock ]] || return 10
     mi_c_http_probe || return 10
 }
 mi_c_web_check() { mi_c_user_verify && mi_c_deploy_verify && mi_b_nginx_verify && mi_b_fpm_verify &&
@@ -485,8 +538,16 @@ mi_c_remove_created() {
 mi_c_web_apply() (
     local path text rc retry
     local -a created=()
-    mi_c_web_texts && mi_c_public_dir "$MI_C_CONTROL" && mi_c_public_dir "$MI_C_ACME" && \
+    mi_c_identity_status && mi_c_web_texts && mi_c_hostname_available &&
+        mi_c_public_dir "$MI_C_CONTROL" && mi_c_public_dir "$MI_C_ACME" &&
+        mi_ensure_private_dir "$MI_C_CONTROL/probe" && \
         mi_c_public_dir "$(dirname -- "$MI_C_ROUTES")" || return 1
+    rc=0; mi_request_lock_status "$MI_C_CONTROL/request.lock" "$MI_C_GID" || rc=$?
+    case $rc in
+        0) :;;
+        10) install -o root -g "$MI_C_GID" -m 640 /dev/null "$MI_C_CONTROL/request.lock" || return 1;;
+        *) return 1;;
+    esac
     for path in "$MI_C_POOL" "$MI_C_ROUTES" "$MI_C_HTTP"; do
         case $path in "$MI_C_POOL") text=$MI_C_POOL_TEXT;; "$MI_C_ROUTES") text=$MI_C_ROUTE_TEXT;; *) text=$MI_C_HTTP_TEXT;; esac
         mi_b_managed_status "$path" "$text"; rc=$?
@@ -603,8 +664,7 @@ mi_c_tls_apply() (
     return 1
 )
 
-# c70: no web installer and no secret-bearing CLI arguments. A partial database
-# or configuration without a completed record is a manual recovery condition.
+# c70: use the CLI once and reconcile a verified initialization from saved intent.
 mi_c_install_payload() {
     local db admin
     db=$(mi_c_db_secret) || return 1
@@ -631,15 +691,26 @@ mi_c_local_config_status() {
     [[ $links == 1 && ( $uid == 0 || $uid == "$MI_C_UID" ) && $gid == "$MI_C_GID" ]] || return 20
     (( (8#$mode & 0022) == 0 )) || return 20
 }
+mi_c_install_postconditions() {
+    mi_c_install_bridge verify-initial >/dev/null 2>&1 || { mi_error 'Initial config/schema/admin verification failed'; return 1; }
+    mi_c_php "$MI_APP_DIR/bin/console" doctrine:migrations:up-to-date --env=prod --no-debug --no-interaction >/dev/null 2>&1 ||
+        { mi_error 'Migration verification failed'; return 1; }
+}
 mi_c_install_verify() {
     local complete intent cfg
+    MI_C_INSTALL_RECONCILE=no
     mi_c_identity_status && mi_c_db_inventory || return 20
     mi_c_record_status c70.complete "$MI_C_INSTALL_TEXT"; complete=$?
     mi_c_record_status c70.intent "$MI_C_INSTALL_TEXT"; intent=$?
     mi_c_local_config_status; cfg=$?
     [[ $complete == 0 || $complete == 10 ]] && [[ $intent == 0 || $intent == 10 ]] && [[ $cfg == 0 || $cfg == 10 ]] || return 20
     if [[ $complete == 10 ]]; then
-        [[ $MI_C_DB_TABLES == 0 && $cfg == 10 ]] || { mi_error 'Partial/unmanaged Mautic initialization; do not rerun installer'; return 20; }
+        if [[ $MI_C_DB_TABLES == 0 && $cfg == 10 ]]; then return 10; fi
+        if [[ $intent != 0 || $cfg != 0 || $MI_C_DB_TABLES -eq 0 ]] || ! mi_c_install_postconditions; then
+            mi_error 'Partial/unmanaged Mautic initialization; do not rerun installer'
+            return 20
+        fi
+        MI_C_INSTALL_RECONCILE=yes
         return 10
     fi
     [[ $intent == 0 && $cfg == 0 && $MI_C_DB_TABLES -gt 0 ]] && mi_c_install_bridge verify >/dev/null 2>&1 || return 20
@@ -653,28 +724,31 @@ mi_c_install_check() {
 mi_c_install_apply() {
     local rc
     mi_c_install_verify; rc=$?; [[ $rc == 10 ]] || return 1
+    if [[ $MI_C_INSTALL_RECONCILE == yes ]]; then
+        mi_c_record c70.complete "$MI_C_INSTALL_TEXT"
+        return $?
+    fi
     mi_c_archive permissions "$MI_APP_DIR" "$MI_C_UID" "$MI_C_GID" initial && \
         mi_c_record c70.intent "$MI_C_INSTALL_TEXT" || return 1
     # Suppress arbitrary application output; runtime logs remain private.
     if ! mi_c_install_bridge install >/dev/null 2>&1; then mi_error 'Mautic CLI installation failed; inspect private runtime logs; do not reset database'; return 1; fi
-    mi_c_install_bridge verify-initial >/dev/null 2>&1 || { mi_error 'Initial config/schema/admin verification failed'; return 1; }
-    mi_c_php "$MI_APP_DIR/bin/console" doctrine:migrations:up-to-date --env=prod --no-debug --no-interaction >/dev/null 2>&1 || { mi_error 'Migration verification failed'; return 1; }
+    mi_c_install_postconditions || return 1
     mi_c_record c70.complete "$MI_C_INSTALL_TEXT"
 }
 
-# c80: seal config, verify immutable code, enable loopback login only.
+# c80: seal config, verify immutable code and enable the private login probe.
 mi_c_login_probe() {
     local result
-    MI_C_CURL_ARGS=()
-    if [[ ${MI_CONFIG[TLS_MODE]} != disabled ]]; then mi_c_tls_curl_args || return 1; fi
     result=$(curl --noproxy '*' --silent --show-error --fail --connect-timeout 5 --max-time 60 \
-        --resolve "${MI_CONFIG[DOMAIN]}:$MI_C_PORT:127.0.0.1" "${MI_C_CURL_ARGS[@]}" \
-        --output /dev/null --write-out '%{http_code}' "$MI_C_URL/s/login") || return 1
+        --unix-socket "$MI_C_CONTROL/probe/http.sock" \
+        --output /dev/null --write-out '%{http_code}' "http://${MI_CONFIG[DOMAIN]}/s/login") || return 1
     [[ $result == 200 ]]
 }
 mi_c_permissions_verify() {
     local rc
     mi_c_identity_status && mi_c_deploy_verify && mi_c_install_verify && mi_c_control_status || return 20
+    mi_state_status "$MI_STATE_DIR" c80; rc=$?
+    [[ $rc == 0 || $rc == 10 ]] || return 20
     mi_b_managed_status "$MI_C_CONTROL/ready" "$MI_C_READY_TEXT"; rc=$?
     case $rc in 10) return 10;; 0);; *) return 20;; esac
     mi_c_archive permissions "$MI_APP_DIR" "$MI_C_UID" "$MI_C_GID" sealed && mi_c_login_probe || return 20

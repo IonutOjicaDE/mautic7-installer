@@ -39,9 +39,16 @@ mi_module_main() (
     MI_BACKUP_DIR=/var/backups/mautic/$instance
     mi_config_load "$config" && mi_config_validate "$instance" || return 2
     if [[ $action == apply ]]; then
+        local recovery_record=${MI_STATE_DIR%/*}/_host/recovery-session inherited_lock=${MI_LOCK_FD:-}
         mi_lock_acquire || return 20
+        if [[ -e $recovery_record || -L $recovery_record ]]; then
+            [[ ${MI_INSTALL_RECOVERY_RUN:-} == "$instance" && -n $inherited_lock ]] ||
+                { mi_error 'Host recovery in progress; use the installer to resume'; return 20; }
+        fi
         # Re-read after locking in case a cooperating writer changed the config.
         mi_config_load "$config" && mi_config_validate "$instance" || return 2
+        mi_install_session_status "${MI_STATE_DIR%/*}/_host" "$instance" "$config" && \
+            ! mi_install_live_exists "$instance" || { mi_error 'No running installation for this instance'; return 20; }
     fi
     case $action in
         check) check; return $?;;
@@ -60,6 +67,14 @@ mi_module_main() (
     mi_state_invalidate "$MI_STATE_DIR" "$id" || return 20
     mi_log INFO "$id: applying" || return 20
     if ! apply; then mi_log ERROR "$id: apply failed"; return 20; fi
+    # f40 verifies preparation in apply and publishes only after this marker.
+    if [[ $id == f40 ]] && declare -F publish >/dev/null; then
+        mi_state_mark_verified "$MI_STATE_DIR" "$id" || return 20
+        mi_log INFO "$id: activation checks verified" || return 20
+        publish || return 20
+        mi_install_session_write "${MI_STATE_DIR%/*}/_host" "$instance" complete || return 20
+        return 0
+    fi
     if ! verify; then mi_log ERROR "$id: postcondition failed"; return 20; fi
     mi_state_mark_verified "$MI_STATE_DIR" "$id" || return 20
     mi_log INFO "$id: verified"

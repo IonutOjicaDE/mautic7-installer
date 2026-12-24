@@ -2,6 +2,17 @@
 # Load an already provisioned target without executing its application as root.
 source "$(dirname -- "${BASH_SOURCE[0]}")/module.sh" || return 1
 source "$MI_LIB_DIR/group-e.sh" || return 1
+source "$MI_LIB_DIR/group-e-quiesce.sh" || return 1
+
+mi_restore_import_sql() (
+    set -o pipefail
+    local backup_dir=$1 config=$2 db=$3
+    if [[ -f $backup_dir/database.sql.gz ]]; then
+        gzip -dc -- "$backup_dir/database.sql.gz"
+    else
+        cat -- "$backup_dir/database.sql"
+    fi | mariadb --defaults-file="$config" --binary-mode --local-infile=0 "$db" >/dev/null
+)
 
 # Accept only the current template or its exact pre-restore-gate predecessor.
 mi_restore_template_status() {
@@ -84,6 +95,8 @@ mi_restore_target() {
         mi_c_identity_status && mi_c_db_verify || return 1
     [[ $MI_C_DB_EXISTS == 1 && $MI_C_DB_USER_EXISTS == 1 ]] || return 1
     mi_b_managed_status "$MI_C_CONTROL/ready" "$MI_C_READY_TEXT" &&
+        mi_private_dir "$MI_C_CONTROL/probe" &&
+        mi_request_lock_status "$MI_C_CONTROL/request.lock" "$MI_C_GID" &&
         mi_restore_templates || return 1
     mi_safe_path "$MI_APP_DIR" && mi_private_dir "$MI_BACKUP_DIR" || return 1
 }
@@ -100,9 +113,13 @@ mi_restore_validate() {
     mi_c_db_verify && mi_c_deploy_verify && mi_c_install_verify &&
         mi_c_archive permissions "$MI_APP_DIR" "$MI_C_UID" "$MI_C_GID" sealed &&
         mi_restore_queues_empty "$MI_APP_DIR/var/queue" || return 1
-    local id _repo commit directory version
+    local id _repo commit directory version changes
+    mi_d_paths && changes=$(mi_d_change_json queue) || return 1
+    mi_c_php "$MI_LIB_DIR/group-d-config.php" inspect "$MI_APP_DIR/config/local.php" \
+        <<< "$changes" >/dev/null 2>&1 || return 1
     while IFS='|' read -r id _repo commit directory version; do
         mi_d_source_verify "$id" "$commit" "$MI_APP_DIR/plugins/$directory" "$version" || return 1
+        mi_d_compatibility "$id" "$MI_APP_DIR/plugins/$directory" || return 1
     done < <(mi_d_registry)
     mi_d_registry >/dev/null || return 1
     mi_c_php "$MI_APP_DIR/bin/console" doctrine:migrations:up-to-date --env=prod --no-debug --no-interaction >/dev/null 2>&1

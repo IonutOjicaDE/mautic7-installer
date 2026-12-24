@@ -1,9 +1,10 @@
 # Plugin deployment policy (Group D v0.6.0)
 
 **Default:** filesystem queue transport is active from the first Mautic 7 installation.
-Both pinned plugins in `config/plugins.json` are enabled by default, independently
-of `ENABLE_SES`. SES configuration requires the `amazon-ses` plugin.
-The default example enables SES and SNS; config values control their actual setup.
+Both pinned plugins in `config/plugins.json` are enabled by default.
+On a fresh installation, the installer configures SES only if both keys are
+provided and configures SNS independently if a topic is provided. Missing
+inputs leave the corresponding Mautic settings available for manual setup.
 
 ## Extending the registry
 
@@ -39,7 +40,10 @@ Interactive installation also offers review before host changes when Git and
 Python are available. `--check` remains read-only.
 
 The installer verifies the fetched commit, bundle version and Composer metadata
-before publication. Review plugin code and dependencies before selecting it:
+before publication. It checks declared requirements against the installed
+Mautic release and selected PHP, and checks that the SES client and SNS
+validator load through the release autoloader. Review plugin code and
+dependencies before selecting it:
 pinning identifies code and does not establish that it is safe. Plugins must
 be compatible with the locked Mautic artifact; no Composer dependency resolution
 or plugin-specific configuration is performed automatically. The filesystem
@@ -57,9 +61,11 @@ changing an installed pin require manual review and migration.
 checks archive paths/types, publishes root-owned non-writable source and stores
 its content digest. Staging is beside the destination for atomic publication.
 If publication was interrupted before recording both markers, the installer
-fetches the pinned commit again and adopts the existing directory only when its
-validated content digest matches. Recovery requires Git access. An existing
-unrecognized directory is **never overwritten**.
+fetches and validates the pinned commit again. During the running installation
+it removes the existing plugin directory and renames the staged copy into place.
+It checks for nested mounts before removal. Recovery requires Git access.
+Fully recorded plugins are still checked for drift. A stop between removal and
+rename can be recovered by fetching the pinned commit again.
 No `composer update` occurs on the VPS; the upstream full-release Mautic artifact
 must already contain required AWS SDK classes. A deployment cannot claim success
 if Mautic plugin reload or cache refresh fails.
@@ -78,8 +84,9 @@ This targets the Mautic 7 project root's `var/queue/` directory, which the
 isolated runtime user can write. The default must not be changed after messages
 have been queued without an explicit migration/drain procedure.
 
-`d30` configures the SES API DSN with `ratelimit=SES_RATE_LIMIT` (default 12,
-account max 14), `batchmultiplier=10`, and 5/60 second connect/request timeouts.
+`d30` configures the SES API DSN with the supplied region if present,
+`ratelimit=SES_RATE_LIMIT` (default 12), `batchmultiplier=10`, and 5/60 second
+connect/request timeouts.
 The token bucket coordinates multiple workers **within one instance**; it is not
 a cross-instance rate limiter. Group E owns systemd services/worker counts.
 
@@ -98,7 +105,12 @@ Create the following files with `0600` permissions under
 
 - `SES_ACCESS_KEY_ID` — IAM access key ID authorized for SES sending.
 - `SES_SECRET_ACCESS_KEY` — secret for the same key.
-- `SNS_TOPIC_ARN` — exact SNS topic ARN (required if `ENABLE_SNS=yes`).
+- `SNS_TOPIC_ARN` — optional topic identifier for the Mautic allowlist.
+
+The installer passes supplied values to Mautic without checking their AWS
+format or querying AWS. Use protected single-line files. Legacy enable flags
+are ignored. Recovery on a new host retains the mailer and SNS values in
+the application backup, including settings entered in the Mautic UI.
 
 These are externally provisioned secrets, never committed to Git. Neither the
 DNS name nor AWS region, IAM permissions, TLS endpoint or SNS subscription are
@@ -109,8 +121,13 @@ end-to-end concerns.
 Existing Mautic `config/local.php` settings are preserved by the PHP bridge.
 It is executed as the dedicated runtime UID. Root writes the rendered config
 atomically using the original group-readable mode (0640). No secret appears in
-command-line arguments or logs. If a render or cache refresh fails after the
-file was replaced, re-run the idempotent module only after inspecting the error.
+command-line arguments or logs. Before replacing the file, d10, d30 and d40
+save a private marker for the pending cache refresh. On resume, a pending
+stage refreshes the production cache even if `local.php` already matches.
+It boots the production Mautic console as the runtime user and checks the
+stage's settings through Mautic's configuration helper. The installer only
+clears the marker after that check succeeds. Review any reported failure and
+resume the installer with the marker in place.
 
 ## Operational notes
 

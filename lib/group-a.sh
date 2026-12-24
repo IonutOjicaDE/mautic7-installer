@@ -3,16 +3,9 @@
 # Caller: the module dispatcher, which has already loaded/validated MI_CONFIG.
 
 mi_a_preflight() {
-    local os_id= os_version= key value arch init mem free path route4 route6 sockets
+    local arch init mem free path route4 route6 sockets
     local state recv send local_addr peer owners port expected rest found
     mi_require_root && mi_require_commands apt-get dpkg systemctl ip ss awk df cat || return 1
-    [[ -r /etc/os-release ]] || { mi_error 'Cannot read OS release'; return 1; }
-    while IFS='=' read -r key value; do
-        # Do not execute OS release data. Debian uses simple quoted/unquoted values.
-        value=${value#\"}; value=${value%\"}
-        case $key in ID) os_id=$value;; VERSION_ID) os_version=$value;; esac
-    done < /etc/os-release
-    [[ $os_id == debian && $os_version == 13 ]] || { mi_error 'Debian 13 required'; return 1; }
     arch=$(dpkg --print-architecture) || return 1
     [[ $arch == amd64 || $arch == arm64 ]] || { mi_error 'Unsupported CPU architecture'; return 1; }
     init=$(cat /proc/1/comm) || return 1

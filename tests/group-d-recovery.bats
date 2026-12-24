@@ -15,8 +15,18 @@
     [ "$status" -eq 0 ]
 }
 
-@test "recovery rejects modified content" {
+@test "incomplete publication is replaced only while installation is running" {
     run bash "$BATS_TEST_DIRNAME/test-group-d-recovery.sh" tampered
+    [ "$status" -eq 0 ]
+}
+
+@test "publication recovers after removal before rename" {
+    run bash "$BATS_TEST_DIRNAME/test-group-d-recovery.sh" missing-after-removal
+    [ "$status" -eq 0 ]
+}
+
+@test "recorded plugin drift requires manual review" {
+    run bash "$BATS_TEST_DIRNAME/test-group-d-recovery.sh" recorded-drift
     [ "$status" -eq 0 ]
 }
 

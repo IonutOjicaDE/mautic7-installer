@@ -6,6 +6,7 @@ MI_B_SURY_SOURCE=/etc/apt/sources.list.d/mautic-installer-php.sources
 MI_B_SURY_PIN=/etc/apt/preferences.d/mautic-installer-php
 MI_B_SURY_KEY=/usr/share/keyrings/debsuryorg-archive-keyring.gpg
 MI_B_FPM_INI_NAME=99-mautic-installer.ini
+MI_B_MANUAL_UPDATES=/etc/apt/apt.conf.d/99mautic-installer-manual-updates
 
 mi_b_preflight() { mi_a_preflight && mi_a_config_policy; }
 mi_b_pkg() {
@@ -22,8 +23,9 @@ mi_b_packages() {
     [[ $missing == no ]] || return 10
 }
 mi_b_install() {
-    # No automatic removal of existing packages. APT refuses removals.
-    DEBIAN_FRONTEND=noninteractive apt-get -y --no-remove --no-install-recommends \
+    mi_safe_path "$MI_LIB_DIR/apt-install-only.sh" && [[ -f $MI_LIB_DIR/apt-install-only.sh ]] || return 1
+    DEBIAN_FRONTEND=noninteractive apt-get -y --no-remove --no-upgrade --no-install-recommends \
+        -o "DPkg::Pre-Install-Pkgs::=/bin/bash $MI_LIB_DIR/apt-install-only.sh" \
         -o Dpkg::Options::=--force-confold install "$@" || return 1
 }
 mi_b_apt_update() {
@@ -80,8 +82,34 @@ mi_b_write_managed() {
     rm -f -- "$tmp" || return 1
     mi_b_managed_status "$path" "$expected"
 }
+mi_b_manual_updates_text() {
+    cat <<'EOF'
+// Managed by mautic7-installer. Package updates are operator initiated.
+APT::Periodic::Enable "0";
+APT::Periodic::Update-Package-Lists "0";
+APT::Periodic::Download-Upgradeable-Packages "0";
+APT::Periodic::Unattended-Upgrade "0";
+Unattended-Upgrade::Automatic-Reboot "false";
+EOF
+}
+mi_b_manual_updates_verify() {
+    local text settings rc
+    text=$(mi_b_manual_updates_text) || return 20
+    mi_b_managed_status "$MI_B_MANUAL_UPDATES" "$text"; rc=$?
+    [[ $rc == 0 ]] || return "$rc"
+    settings=$(apt-config shell PERIODIC APT::Periodic::Enable LISTS APT::Periodic::Update-Package-Lists \
+        DOWNLOAD APT::Periodic::Download-Upgradeable-Packages UPGRADE APT::Periodic::Unattended-Upgrade) || return 20
+    [[ $settings == $'PERIODIC=\'0\'\nLISTS=\'0\'\nDOWNLOAD=\'0\'\nUPGRADE=\'0\'' ]] ||
+        { mi_error 'Effective APT configuration permits periodic package actions'; return 20; }
+}
+mi_b_manual_updates_apply() {
+    local text
+    text=$(mi_b_manual_updates_text) && mi_b_write_managed "$MI_B_MANUAL_UPDATES" "$text" &&
+        mi_b_manual_updates_verify
+}
 mi_b_update_status() {
     local marker=$MI_B_HOST_DIR/system-update value
+    mi_b_manual_updates_verify || return $?
     mi_b_dpkg_clean && mi_safe_path "$MI_B_HOST_DIR" || return 20
     if [[ -e $MI_B_HOST_DIR ]]; then mi_private_dir "$MI_B_HOST_DIR" || return 20; fi
     [[ -e $marker || -L $marker ]] || return 10
@@ -91,12 +119,12 @@ mi_b_update_status() {
 }
 mi_b_update_apply() {
     local stamp
-    mi_b_apt_update || return 1
-    DEBIAN_FRONTEND=noninteractive apt-get -y --no-remove --with-new-pkgs -o Dpkg::Options::=--force-confold upgrade || return 1
+    mi_b_manual_updates_apply && mi_b_apt_update || return 1
+    DEBIAN_FRONTEND=noninteractive apt-get -y --no-remove \
+        -o Dpkg::Options::=--force-confold upgrade || return 1
     mi_b_dpkg_clean && mi_ensure_private_dir "$MI_B_HOST_DIR" || return 1
     stamp=$(date -u +%Y-%m-%dT%H:%M:%SZ) || return 1
     printf 'completed=%s\n' "$stamp" | mi_atomic_write "$MI_B_HOST_DIR/system-update" || return 1
-    if [[ -e /run/reboot-required ]]; then mi_log WARN 'System update completed; reboot required before group B continues' || return 1; fi
     return 0
 }
 # Shared prerequisite for all subsequent package/service changes.

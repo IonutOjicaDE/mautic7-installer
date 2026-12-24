@@ -4,16 +4,7 @@ declare(strict_types=1);
 umask(0077);
 
 try {
-    if ($argc !== 3 || !in_array($argv[1], ['inspect', 'render'], true)) {
-        exit(2);
-    }
-    $path = $argv[2];
-    if (!is_file($path) || is_link($path)) {
-        exit(2);
-    }
-    $parameters = [];
-    require $path;
-    if (!is_array($parameters)) {
+    if ($argc !== 3 || !in_array($argv[1], ['inspect', 'render', 'effective'], true)) {
         exit(2);
     }
     $json = stream_get_contents(STDIN);
@@ -32,6 +23,34 @@ try {
         if (is_array($value) && array_filter($value, 'is_string') !== $value) {
             exit(2);
         }
+    }
+    if ($argv[1] === 'effective') {
+        $root = $argv[2];
+        if (!chdir($root)) {
+            exit(2);
+        }
+        $argv = $_SERVER['argv'] = ['console', '--env=prod', '--no-debug'];
+        $argc = $_SERVER['argc'] = count($argv);
+        $application = require $root.'/app/console-application.php';
+        $kernel = $application->getKernel();
+        $kernel->boot();
+        $settings = new \Mautic\CoreBundle\Helper\CoreParametersHelper($kernel->getContainer());
+        foreach ($changes as $key => $value) {
+            if ($settings->get($key) !== $value) {
+                exit(10);
+            }
+        }
+        exit(0);
+    }
+
+    $path = $argv[2];
+    if (!is_file($path) || is_link($path)) {
+        exit(2);
+    }
+    $parameters = [];
+    require $path;
+    if (!is_array($parameters)) {
+        exit(2);
     }
     if ($argv[1] === 'inspect') {
         foreach ($changes as $key => $value) {

@@ -9,6 +9,7 @@ source "$BASE/lib/module.sh" || exit 1
 source "$BASE/lib/group-d.sh" || exit 1
 MI_APP_DIR=$T/app
 MI_STATE_DIR=$T/state
+MI_INSTANCE=demo
 MI_D_PLUGIN_TOOL=$BASE/lib/group-d-plugin.py
 mkdir -p "$MI_APP_DIR/plugins" "$MI_STATE_DIR" "$T/pinned/Config" || exit 1
 printf "'version' => '1.1.0'\n" > "$T/pinned/Config/config.php"
@@ -21,7 +22,11 @@ dest=$MI_APP_DIR/plugins/QueueBundle
 
 # Test doubles keep the state and archive behavior local.
 mi_safe_path() { [[ $1 == "$T/"* && ! -L $1 ]]; }
+mi_private_file() { [[ -f $1 && ! -L $1 ]]; }
+mi_install_session_status() { return 0; }
+mi_install_live_exists() { [[ ${LIVE:-no} == yes ]]; }
 mi_d_digest() { [[ -f $1/Config/config.php ]] && sha256sum "$1/Config/config.php" | cut -d ' ' -f 1; }
+mi_d_compatibility() { [[ -f $2/composer.json && ${FAIL_COMPATIBILITY:-no} != yes ]]; }
 mi_d_py() {
     case $1 in
         extract) tar -xf - -C "$2";;
@@ -68,8 +73,12 @@ expect_status() {
 case ${1:-} in
     fresh)
         expect_status 10 verify_fixture
+        FAIL_COMPATIBILITY=yes expect_status 1 install_fixture
+        [[ ! -e $dest && ! -e $MI_STATE_DIR/d20-filesystem-queue ]] || exit 1
+        : > "$T/fetches"
         expect_status 0 install_fixture
         expect_status 0 verify_fixture
+        FAIL_COMPATIBILITY=yes expect_status 1 install_fixture
         expect_status 0 install_fixture
         [[ $(wc -l < "$T/fetches") == 1 ]] || exit 1
         ;;
@@ -91,13 +100,32 @@ case ${1:-} in
         expect_status 0 install_fixture
         expect_status 0 verify_fixture
         ;;
+    missing-after-removal)
+        expect_status 0 install_fixture
+        mv -- "$dest" "$T/removed" || exit 1
+        expect_status 10 verify_fixture
+        expect_status 0 install_fixture
+        expect_status 0 verify_fixture
+        ;;
+    recorded-drift)
+        expect_status 0 install_fixture
+        printf 'modified\n' >> "$dest/Config/config.php"
+        expect_status 20 verify_fixture
+        expect_status 1 install_fixture
+        grep -q modified "$dest/Config/config.php" || exit 1
+        ;;
     tampered)
         FAIL_RECORD=d20-filesystem-queue-digest
         expect_status 1 install_fixture
         unset FAIL_RECORD
         printf 'modified\n' >> "$dest/Config/config.php"
+        LIVE=yes
         expect_status 1 install_fixture
-        [[ ! -e $MI_STATE_DIR/d20-filesystem-queue ]] || exit 1
+        grep -q modified "$dest/Config/config.php" || exit 1
+        unset LIVE
+        expect_status 0 install_fixture
+        ! grep -q modified "$dest/Config/config.php" || exit 1
+        expect_status 0 verify_fixture
         ;;
     fetch-failure)
         FAIL_RECORD=d20-filesystem-queue-digest

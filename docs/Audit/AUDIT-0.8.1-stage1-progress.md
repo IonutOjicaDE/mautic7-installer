@@ -1,6 +1,6 @@
 # Audit processing progress
 
-Source report: `C1-AUDIT-mautic7-installer-0.8.1-stage1.md`.
+Source report: `AUDIT-0.8.1-stage1.md`.
 Keep the source report unchanged. Update this file after each finding.
 
 ## Status as of 2026-12-20
@@ -8,9 +8,9 @@ Keep the source report unchanged. Update this file after each finding.
 | Finding | State | Implementation and remaining verification |
 |---|---|---|
 | A-01 | Fixed, isolated test | Removed the nounset failure in `lib/group-d.sh`; `tests/group-d-source-verify.bats`. |
-| A-02 | Fixed, isolated tests | Pinned Git verification and recoverable publication in `lib/group-d.sh`; `tests/group-d-recovery.bats`. |
+| A-02 | Fixed, isolated tests | Incomplete publications are replaced from validated pinned Git staging during the running installation. Recorded drift remains blocked. See `lib/group-d.sh` and `tests/group-d-recovery.bats`. |
 | A-03 | Implemented, live validation pending | Web gate, scheduled-job wait, queue drain and worker stop in group C/E. See `docs/BACKUP-CONSISTENCY.md` and `tests/group-e-quiesce.bats`. |
-| A-04 | Local implementation, live validation pending | Local backup scope, configurable retention, SQL compression and interactive restore with target credentials. See `docs/RESTORE.md`, `lib/restore-*.sh`, `lib/backup-catalog.py`. Offsite copies and a real restore exercise remain pending. |
+| A-04 | Local implementation, live validation pending | Local retention, interactive managed replacement and private single-instance recovery on a fresh host. See [restore procedure](../RESTORE.md) and [current status](../ROADMAP.md). |
 | A-05 | Implemented, live validation pending | Per-instance shared lock, bounded wait and execution, persistent results and success age, systemd health checks. See `lib/group-e-job*.sh` and `tests/group-e-jobs.bats`. |
 | A-06 | Implemented, CI run pending | CI now runs D-stage source, publication, configuration and CLI recovery tests plus PHP bridge and payload tests. Local Bash scenarios and payload tests passed; PHP and Bats unavailable locally. |
 | A-07 | Implemented, live validation pending | Extensible JSON registry, dependency validation, pinned source checks and interactive correction. See `docs/PLUGINS.md`. |

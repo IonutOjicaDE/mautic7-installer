@@ -12,14 +12,19 @@ cp -a "$BASE/lib" "$T/project/" || exit 1
 cp "$BASE/modules/"b*.sh "$T/project/modules/" || exit 1
 # Patch paths in test copies only; the production libraries have fixed paths.
 sed -i "s|/etc/mautic-installer|$T/etc/mautic-installer|g; s|/var/lib/mautic-installer|$T/state|g; s|/var/log/mautic-installer|$T/log|g; s|/var/www/mautic|$T/app|g" "$T/project/lib/module.sh" || exit 1
-sed -i "s|/run/mautic-installer/install.lock|$T/lock/install.lock|g" "$T/project/lib/common.sh" || exit 1
+sed -i "s|/run/mautic-installer/install.lock|$T/lock/install.lock|g; s|/var/backups/mautic|$T/backup|g" "$T/project/lib/common.sh" || exit 1
 sed -i "s|/var/lib/mautic-installer|$T/state|g; s|/run/reboot-required|$T/reboot-required|g; s|/etc/apt|$T/etc/apt|g; s|/etc/ssh|$T/etc/ssh|g; s|/etc/default/ufw|$T/etc/default/ufw|g; s|/etc/php|$T/etc/php|g; s|/usr/share/keyrings|$T/keyrings|g; s|/usr/sbin/sshd|$T/bin/sshd|g; s|/usr/bin/php|$T/bin/php|g; s|/usr/sbin/php-fpm|$T/bin/php-fpm|g; s|/var/tmp/mautic-sury|$T/mautic-sury|g" "$T/project/lib/group-b.sh" || exit 1
+sed -i "s|/var/www/mautic-control|$T/control|g" "$T/project/lib/state.sh" || exit 1
+# Seed a running session for isolated module tests.
+mkdir -p -m 700 "$T/state/_host" || exit 1
+printf 'schema=1 instance=demo phase=running\n' > "$T/state/_host/install-session"
+chmod 600 "$T/state/_host/install-session"
 # In tests use no real OS/route/resource checks: covered by Group A tests.
 cat > "$T/project/lib/group-a.sh" <<'MOCK'
 mi_a_preflight() { [[ ! -e $T/preflight-fail ]]; }
 mi_a_config_policy() { return 0; }
 MOCK
-mkdir -p "$T/etc/apt/sources.list.d" "$T/etc/apt/preferences.d" "$T/etc/ssh/sshd_config.d" "$T/etc/default" "$T/etc/php/8.5/fpm/conf.d" "$T/etc/php/8.4/fpm/conf.d" "$T/keyrings" || exit 1
+mkdir -p "$T/etc/apt/"{apt.conf.d,sources.list.d,preferences.d} "$T/etc/ssh/sshd_config.d" "$T/etc/default" "$T/etc/php/8.5/fpm/conf.d" "$T/etc/php/8.4/fpm/conf.d" "$T/keyrings" || exit 1
 printf 'PermitRootLogin prohibit-password\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n' > "$T/etc/ssh/sshd_config"
 printf 'IPV6=yes\n' > "$T/etc/default/ufw"
 printf 'fixture keyring package\n' > "$T/keyring.deb"
@@ -33,8 +38,18 @@ printf '%s %s\n' "$name" "$*" >> "$T/calls"
 case $name in
     apt-get)
         [[ ! -e $T/apt-fail ]] || exit 1
-        while (( $# )); do case $1 in install) shift; printf '%s\n' "$@" >> "$T/packages"; exit 0;; update|upgrade) exit 0;; esac; shift; done
+        while (( $# )); do
+            case $1 in
+                install) shift; printf '%s\n' "$@" >> "$T/packages"; exit 0;;
+                update) exit 0;;
+                upgrade) [[ ! -e $T/upgrade-fail ]]; exit $?;;
+            esac
+            shift
+        done
         exit 99;;
+    apt-config)
+        if [[ -e $T/periodic-override ]]; then printf "PERIODIC='1'\n"; exit 0; fi
+        printf "PERIODIC='0'\nLISTS='0'\nDOWNLOAD='0'\nUPGRADE='0'\n";;
     dpkg-query)
         pkg=${!#}; grep -Fxq "$pkg" "$T/packages" || exit 1
         printf installed;;
@@ -123,7 +138,7 @@ case $name in
 esac
 MOCK
 chmod 700 "$T/bin/mock" || exit 1
-for cmd in apt-get dpkg-query dpkg dpkg-deb systemctl sshd ss nft iptables-save ip6tables-save ufw nginx mariadb curl apt-cache phpenmod php8.4 php8.5 php-fpm8.4 php-fpm8.5; do
+for cmd in apt-get apt-config dpkg-query dpkg dpkg-deb systemctl sshd ss nft iptables-save ip6tables-save ufw nginx mariadb curl apt-cache phpenmod php8.4 php8.5 php-fpm8.4 php-fpm8.5; do
     ln -s mock "$T/bin/$cmd" || exit 1
 done
 export PATH="$T/bin:$PATH"
@@ -157,11 +172,15 @@ expect 10 run b10 verify
 expect 20 run b20 apply
 touch "$T/apt-fail"; expect 20 run b10 apply; rm "$T/apt-fail"
 expect 10 run b10 verify
+touch "$T/upgrade-fail"; expect 20 run b10 apply; rm "$T/upgrade-fail"
+expect 10 run b10 verify
 expect 0 run b10 apply; expect 0 run b10 verify
-before=$(grep -c '^apt-get .* upgrade' "$T/calls")
+before=$(grep -c '^apt-get .* upgrade$' "$T/calls")
 expect 0 run b10 apply
-[[ $(grep -c '^apt-get .* upgrade' "$T/calls") == "$before" ]] || exit 1
+[[ $before == 2 && $(grep -c '^apt-get .* upgrade$' "$T/calls") == "$before" ]] || exit 1
+[[ $(awk '/^apt-get / { print $NF }' "$T/calls" | tail -n 2) == $'update\nupgrade' ]] || exit 1
 count=$((count+1))
+touch "$T/periodic-override"; expect 20 run b10 verify; rm "$T/periodic-override"
 touch "$T/dpkg-dirty"; expect 20 run b10 verify; rm "$T/dpkg-dirty"
 touch "$T/reboot-required"; expect 20 run b20 apply; rm "$T/reboot-required"
 expect 0 run b20 check; expect 10 run b20 verify; expect 0 run b20 apply; expect 0 run b20 verify

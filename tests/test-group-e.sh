@@ -7,6 +7,7 @@ source lib/common.sh
 source lib/group-e.sh
 MI_INSTANCE=test
 MI_APP_DIR=/var/www/mautic/test
+MI_STATE_DIR=/var/lib/mautic-installer/test
 MI_BACKUP_DIR=/var/backups/mautic/test
 declare -A MI_CONFIG=()
 MI_CONFIG[PHP_VERSION]=8.5
@@ -33,6 +34,9 @@ done
 [[ $(mi_e_unit_text campaigns-update service) == *'group-e-job.sh test campaigns-update '* ]]
 [[ $(mi_e_unit_text campaigns-trigger service) == *'ConditionPathExists=!/var/www/mautic-control/test/backup-in-progress'* ]]
 [[ $(mi_e_unit_text backup service) == *'ExecStopPost='* ]]
+[[ $(mi_e_unit_text backup service) == *'backup-alert.sh finish test'* ]]
+[[ $(mi_e_unit_text health service) == *'backup-alert.sh check test'* ]]
+[[ $(mi_e_unit_text backup timer) == *'02:15:00 UTC'* ]]
 [[ $(mi_e_unit_text backup-recovery service) == *'Before=nginx.service'* ]]
 [[ $(mi_e_unit_text backup-recovery service) == *'RemainAfterExit=yes'* ]]
 ! grep -q 'mautic:emails:supervisor' lib/group-e.sh
@@ -40,6 +44,18 @@ done
 [[ $(mi_e_unit_text email service) != *'mautic:emails:supervisor'* ]]
 [[ $(mi_e_unit_text backup service) == *'/bin/bash '* ]]
 [[ $(mi_e_unit_text backup service) != *'DB_PASSWORD'* ]]
-[[ $(mi_e_unattended_text) == *'Automatic-Reboot "false"'* ]]
+[[ $(mi_b_manual_updates_text) == *'APT::Periodic::Unattended-Upgrade "0"'* ]]
+(
+    dpkg-query() { printf 'existing\tamd64\t1.0\tinstalled\n'; }
+    dpkg-deb() {
+        case ${!#} in
+            /new.deb) printf 'new\tamd64\t1.0\n';;
+            /upgrade.deb) printf 'existing\tamd64\t2.0\n';;
+        esac
+    }
+    export -f dpkg-query dpkg-deb
+    bash lib/apt-install-only.sh <<< /new.deb
+    if bash lib/apt-install-only.sh <<< /upgrade.deb; then exit 1; fi
+)
 [[ $count == 12 ]]
 printf 'PASS: Group E syntax and %s generated unit/timer contracts\n' "$count"

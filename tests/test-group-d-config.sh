@@ -9,14 +9,15 @@ export MI_LIB_DIR=$BASE/lib
 source "$BASE/lib/module.sh"
 source "$BASE/lib/group-d.sh"
 MI_APP_DIR=$T/app
+MI_STATE_DIR=$T/state
 MI_D_CONFIG=$MI_APP_DIR/config/local.php
 MI_D_CONFIG_TOOL=$BASE/lib/group-d-config.php
 MI_D_PAYLOAD_TOOL=$BASE/lib/group-d-payload.py
 MI_C_PHP=$T/php-lint
 MI_C_GID=$(id -g)
 MI_SECRETS_DIR=$T/secrets
-declare -A MI_CONFIG=([ENABLE_SES]=yes [ENABLE_SNS]=yes [SES_REGION]=eu-central-1 [SES_RATE_LIMIT]=12)
-mkdir -p "$MI_APP_DIR/config" "$MI_SECRETS_DIR"
+declare -A MI_CONFIG=([SES_REGION]=eu-central-1 [SES_RATE_LIMIT]=12)
+mkdir -p "$MI_APP_DIR/config" "$MI_SECRETS_DIR" "$MI_STATE_DIR"
 printf '{}\n' > "$MI_D_CONFIG"
 printf '%s\n' 'TESTACCESS' > "$MI_SECRETS_DIR/SES_ACCESS_KEY_ID"
 printf '%s\n' 'fixture/secret+value' > "$MI_SECRETS_DIR/SES_SECRET_ACCESS_KEY"
@@ -44,17 +45,37 @@ print(json.dumps(current))
 EOF
 mi_c_php() {
     if [[ $1 == "$MI_D_CONFIG_TOOL" ]]; then
-        python3 "$T/bridge.py" "$2" "$3"
+        case $2 in
+            effective) python3 "$T/bridge.py" inspect "$T/effective";;
+            render) touch "$T/rendered"; python3 "$T/bridge.py" "$2" "$3";;
+            inspect) python3 "$T/bridge.py" "$2" "$3";;
+            *) return 1;;
+        esac
     else
         [[ $1 == "$MI_APP_DIR/bin/console" ]] || return 1
         printf '%s\n' "$2" >> "$T/cli"
         # Application output must not leak into installer output.
         echo 'fixture/secret+value'
-        [[ ${FAIL_CLI:-no} != yes ]]
+        [[ ${FAIL_CLI:-no} != yes ]] || return 1
+        if [[ ${STALE_CACHE:-no} == yes ]]; then printf '{}\n' > "$T/effective"
+        else cp -- "$MI_D_CONFIG" "$T/effective"; fi
     fi
 }
-mi_secret_get() { cat -- "$1/$2"; }
+mi_secret_get() { [[ -s $1/$2 ]] && cat -- "$1/$2"; }
 mi_d_plugins_verify() { return 0; }
+mi_c_record_status() {
+    local file=$MI_STATE_DIR/$1
+    [[ -e $file ]] || return 10
+    cmp -s -- "$file" <(printf '%s\n' "$2") || return 20
+}
+mi_c_record() { printf '%s\n' "$2" > "$MI_STATE_DIR/$1"; }
+mv() {
+    command mv "$@" || return 1
+    if [[ ${INTERRUPT_PUBLISH:-no} == yes && ${!#} == "$MI_D_CONFIG" ]]; then
+        [[ -f $MI_STATE_DIR/d10-cache-pending ]] || return 1
+        kill -KILL "$BASHPID"
+    fi
+}
 # Ownership is enforced by the real installer; this fixture need not run as root.
 chown() { return 0; }
 expect_status() {
@@ -97,11 +118,28 @@ FAIL_CLI=yes expect_status 1 mi_d_queue_apply
 expect_status 0 mi_d_queue_apply
 expect_status 0 mi_d_queue_verify
 [[ $(wc -l < "$T/cli") == 5 ]]
+# Kill the process between local.php publication and the cache clear.
+printf '{}\n' > "$MI_D_CONFIG"
+INTERRUPT_PUBLISH=yes expect_status 137 mi_d_queue_apply
+expect_status 10 mi_d_queue_verify
+[[ -f $MI_STATE_DIR/d10-cache-pending && $(wc -l < "$T/cli") == 5 ]]
+rm -- "$T/rendered"
+expect_status 0 mi_d_queue_apply
+[[ ! -e $T/rendered && ! -e $MI_STATE_DIR/d10-cache-pending && $(wc -l < "$T/cli") == 6 ]]
+expect_status 0 mi_d_queue_verify
+# Even a successful cache command must leave the step pending on a mismatch.
+STALE_CACHE=yes expect_status 1 mi_d_ses_apply
+[[ -f $MI_STATE_DIR/d30-cache-pending && ! -e $MI_STATE_DIR/d10-cache-pending ]]
+expect_status 10 mi_d_ses_verify
+expect_status 0 mi_d_ses_apply
+expect_status 0 mi_d_ses_verify
+[[ ! -e $MI_STATE_DIR/d30-cache-pending ]]
 rm -- "$MI_SECRETS_DIR/SES_SECRET_ACCESS_KEY"
 expect_status 1 mi_d_ses_check
-MI_CONFIG[ENABLE_SES]=no
-MI_CONFIG[ENABLE_SNS]=no
 expect_status 20 mi_d_ses_verify
+expect_status 0 mi_d_sns_apply
+expect_status 0 mi_d_sns_verify
+rm -- "$MI_SECRETS_DIR/SNS_TOPIC_ARN"
 expect_status 20 mi_d_sns_verify
 [[ -z $(find "$MI_APP_DIR/config" -name '.mi-*' -print) ]]
 echo 'Group D configuration scenarios passed'

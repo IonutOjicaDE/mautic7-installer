@@ -14,6 +14,7 @@ mi_c_permissions_verify() { return 0; }
 mi_private_file() { [[ -f $1 && ! -L $1 ]]; }
 mi_d_registry() { printf 'filesystem-queue|example/repo|commit|QueueBundle|1.1.0\n'; }
 mi_d_source_verify() { return 0; }
+mi_d_compatibility() { [[ ${FAIL_COMPATIBILITY:-no} != yes ]]; }
 mi_d_install_one() { return 0; }
 mi_c_record_status() {
     [[ -e $MI_STATE_DIR/$1 ]] || return 10
@@ -31,6 +32,7 @@ expect_status() {
     [[ $actual == "$expected" ]] || { echo "Expected $expected, got $actual: $*" >&2; exit 1; }
 }
 expect_status 10 mi_d_plugins_verify
+FAIL_COMPATIBILITY=yes expect_status 20 mi_d_plugins_verify
 FAIL_COMMAND=mautic:plugins:reload expect_status 1 mi_d_plugins_apply
 expect_status 10 mi_d_plugins_verify
 FAIL_COMMAND=cache:clear expect_status 1 mi_d_plugins_apply

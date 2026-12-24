@@ -40,7 +40,8 @@ mi_e_run_job() (
     # Backup can start while this job is waiting for the lock.
     if blocked; then
         echo "Scheduled job $job deferred during backup or restore" >&2
-        exit 75
+        # A deliberate deferral leaves the previous health records intact.
+        exit 0
     fi
     start=$(date +%s)
     write_state "$job.running" "$start"

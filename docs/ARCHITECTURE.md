@@ -2,10 +2,37 @@
 Architecture specification based on owner-approved decisions. Current implementation and validation status are in [ROADMAP.md](ROADMAP.md).
 
 ## Target
-Fresh Debian 13, Nginx, MariaDB, PHP 8.5 preferred / 8.4 fallback, PHP-FPM, IMAP, HTTPS, Mautic 7. Support official or custom verified release artifacts. First release targets one instance; avoid assumptions that prevent isolated additional instances later. No automatic migration of existing servers.
+Fresh Debian 13, Nginx, MariaDB, PHP 8.5 preferred / 8.4 fallback, PHP-FPM, IMAP, HTTPS, Mautic 7. Support official or custom verified release artifacts. The installer provisions one instance per host. No automatic migration of existing servers.
 
 ## Execution
-`install.sh` uses an explicit ordered manifest of module IDs. Run each module as a separate Bash process with a common library and validated config. Shared library may be sourced; executable modules may not. Acquire a host-wide installation lock with flock. Read-only preflight precedes any system changes. Validate all required configuration before applying changes. Each module checks prerequisites, verifies existing desired state, applies only necessary changes, then verifies postconditions. Persist completion atomically only after verification. On resume, revalidate prior stages and stop on unexpected drift; never blindly skip or delete existing data. Optional failures are explicit warnings; required failures stop. `--check`, `--plan`, `--status`, `--list` do not modify server state. No universal rollback promise: record partial changes, use safe targeted recovery, and require explicit consent for destructive operations.
+`install.sh` uses an explicit ordered manifest of module IDs. Run each module as a separate Bash process with a common library and validated config. Shared library may be sourced; executable modules may not. Acquire a host-wide installation lock with flock. Check the private host installation session first. Resume only a running session for the same instance. Without a session, reject existing Mautic in the managed layout or recognizable common locations. Record the session before applying modules and mark it complete after f40. Refuse further installation after completion. The OS version is not checked; Debian 13 remains the target. Read-only preflight precedes any system changes. Validate all required configuration before applying changes. Each module checks prerequisites, verifies existing desired state, applies only necessary changes, then verifies postconditions. Persist completion atomically only after verification. On resume, revalidate prior stages and stop on unexpected drift; never blindly skip stages. Incomplete plugin replacement follows the owner decision below. Optional failures are explicit warnings; required failures stop. `--check`, `--plan`, `--status`, `--list` do not modify server state. No universal rollback promise: record partial changes, use safe targeted recovery, and require explicit consent for destructive operations.
+
+### Module timing journal
+
+The installer appends `module_timing` start and end records to the private
+`/var/log/mautic-installer/INSTANCE/install.log` for each module invocation,
+including calls from `--check` and `--status`. These inspection actions only
+write diagnostic logs. The journal includes the module, action, requesting
+stage, Unix timestamp, run ID and call number. The end record adds the
+module's exit code and elapsed milliseconds from Linux uptime, with
+10-millisecond resolution. Module output and command arguments are excluded
+from timing records.
+
+Each invocation, including `--resume`, gets a new run ID. Pair records using
+`run_id` and `call`. A start without an end has no recorded outcome. Exclude
+these incomplete pairs when measuring durations. For dependency checks,
+`requested_by` identifies the stage that triggered the traversal.
+
+## Owner decision on installation lifecycle
+
+The owner approved this policy on 2026-12-23.
+
+- Check for a running installation first and resume only that instance.
+- Without a running installation, refuse to install if Mautic already exists.
+- After successful completion, refuse further installation on the host. Read-only inspection remains available.
+- Do not check the Debian version or whether the entire host is clean. Debian 13 remains the target and technical prerequisite checks remain enabled.
+- During a running installation, replace an incomplete plugin publication after validating the pinned Git staging copy. Fully recorded plugins retain integrity checks.
+- On a new host, display the backup inbox and ask before starting installation or recovery. Bind recovery to the chosen set and keep the instance private until separate activation approval. See [the restore procedure](RESTORE.md#recover-on-a-new-server).
 
 ## Filesystem
 | Path | Purpose |
@@ -13,7 +40,7 @@ Fresh Debian 13, Nginx, MariaDB, PHP 8.5 preferred / 8.4 fallback, PHP-FPM, IMAP
 | /opt/mautic-installer | versioned installer, root-owned |
 | /etc/mautic-installer/instances/ID | validated config and private secrets |
 | /var/lib/mautic-installer/ID | instance state and artifact manifest |
-| /var/lib/mautic-installer/_host | private host-wide initial APT update marker |
+| /var/lib/mautic-installer/_host | private host-wide installation session and initial APT update marker |
 | /var/log/mautic-installer/ID | redacted logs |
 | /var/www/mautic/ID | full-release root (group C supports this layout only) |
 | /var/lib/mautic-runtime/ID | dedicated runtime home and sessions |

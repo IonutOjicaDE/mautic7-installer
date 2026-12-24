@@ -153,7 +153,14 @@ printf tamper >> "$MI_APP_DIR/index.php"; expect 20 mi_c_deploy_verify
 printf "<?php echo 'fixture';" > "$MI_APP_DIR/index.php"; assert mi_c_deploy_verify
 # c50
 nginx() { [[ $* == -t && ! -e $T/nginx-fail ]]; }
-systemctl() { [[ $1 == reload && ! -e $T/reload-fail ]]; }
+systemctl() {
+    [[ $1 == reload && ! -e $T/reload-fail ]] || return 1
+    touch "$T/reloaded"
+    if [[ $2 == nginx.service && -d $MI_C_CONTROL/probe && ! -S $MI_C_CONTROL/probe/http.sock ]]; then
+        python3 -c 'import socket, sys; s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])' \
+            "$MI_C_CONTROL/probe/http.sock"
+    fi
+}
 sleep() { :; }
 mi_c_http_probe() { [[ ! -e $T/probe-fail ]]; }
 python3 - "$MI_C_SOCKET" <<'PY' || exit 1
@@ -162,9 +169,17 @@ s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.close()
 os.chown(sys.argv[1], pwd.getpwnam('www-data').pw_uid, grp.getgrnam('www-data').gr_gid); os.chmod(sys.argv[1], 0o660)
 PY
 expect 10 mi_c_web_verify
+printf 'server {\n    server_name M.EXAMPLE.COM.;\n}\n' > "$T/nginx/mautic-installer-neighbor.conf"
+expect 1 mi_c_web_apply
+assert test ! -e "$MI_C_HTTP"
+assert test ! -e "$T/reloaded"
+assert grep -Fq 'M.EXAMPLE.COM.' "$T/nginx/mautic-installer-neighbor.conf"
+rm -- "$T/nginx/mautic-installer-neighbor.conf"
 touch "$T/nginx-fail"; expect 1 mi_c_web_apply; assert test ! -e "$MI_C_HTTP"; assert test ! -e "$MI_C_POOL"; rm "$T/nginx-fail"
 assert mi_c_web_apply
 assert mi_c_web_verify
+assert mi_private_dir "$MI_C_CONTROL/probe"
+assert mi_request_lock_status "$MI_C_CONTROL/request.lock" "$MI_C_GID"
 printf '\n# foreign\n' >> "$MI_C_HTTP"; expect 20 mi_c_web_verify
 mi_c_web_texts; printf '%s\n' "$MI_C_HTTP_TEXT" > "$MI_C_HTTP"; assert mi_c_web_verify
 assert grep -Fq 'location = /index.php' "$MI_C_ROUTES"
@@ -210,6 +225,8 @@ mi_c_install_bridge() {
         install)
             printf '<?php // fixture\n' > "$MI_APP_DIR/config/local.php" || return 1
             chmod 600 "$MI_APP_DIR/config/local.php" && chown 987:987 "$MI_APP_DIR/config/local.php" && touch "$T/tables" || return 1
+            printf 'install\n' >> "$T/install-calls" || return 1
+            if [[ -e $T/block-completion ]]; then mkdir "$MI_STATE_DIR/c70.complete" || return 1; fi
             [[ ! -e $T/install-fail ]];;
         verify|verify-initial) [[ -e $T/tables && -f $MI_APP_DIR/config/local.php && ! -e $T/verify-fail ]];;
         *) return 1;;
@@ -219,7 +236,17 @@ mi_c_php() { [[ ! -e $T/migration-fail ]]; }
 expect 10 mi_c_install_verify
 # An untracked partial schema is rejected without any automatic cleanup.
 touch "$T/tables"; expect 20 mi_c_install_verify; rm "$T/tables"
+touch "$T/block-completion"; expect 1 mi_c_install_apply
+rm "$T/block-completion"; rmdir "$MI_STATE_DIR/c70.complete"
+before=$(sha256sum "$MI_APP_DIR/config/local.php")
+expect 10 mi_c_install_verify
+assert test ! -e "$MI_STATE_DIR/c70.complete"
+touch "$T/migration-fail"; expect 20 mi_c_install_verify; rm "$T/migration-fail"
+mv "$MI_STATE_DIR/c70.intent" "$T/c70.intent"; expect 20 mi_c_install_verify
+mv "$T/c70.intent" "$MI_STATE_DIR/c70.intent"
 assert mi_c_install_apply
+assert test "$(wc -l < "$T/install-calls")" -eq 1
+assert test "$(sha256sum "$MI_APP_DIR/config/local.php")" = "$before"
 assert mi_c_install_verify
 assert test -f "$MI_STATE_DIR/c70.complete"
 touch "$T/verify-fail"; expect 20 mi_c_install_verify; rm "$T/verify-fail"
@@ -233,6 +260,16 @@ assert test ! -e "$MI_C_CONTROL/live"
 [[ $(stat -c '%u:%g:%a' "$MI_APP_DIR/config/local.php") == 0:987:640 ]] || exit 1; count=$((count+1))
 chmod 666 "$MI_APP_DIR/config/local.php"; expect 20 mi_c_permissions_verify; chmod 640 "$MI_APP_DIR/config/local.php"
 assert mi_c_permissions_verify
+assert mi_b_write_managed "$MI_C_CONTROL/live" "schema=1 instance=$MI_INSTANCE live=yes"
+assert mi_state_mark_verified "$MI_STATE_DIR" f40
+assert test ! -e "$MI_STATE_DIR/c80.verified"
+assert mi_c_web_verify
+assert mi_c_permissions_verify
+touch "$T/login-fail"; expect 20 mi_c_permissions_verify; rm "$T/login-fail"
+assert mi_state_mark_verified "$MI_STATE_DIR" c80
+printf 'malformed\n' > "$MI_STATE_DIR/c80.verified"
+expect 20 mi_c_permissions_verify
+assert mi_b_managed_status "$MI_C_CONTROL/live" "schema=1 instance=$MI_INSTANCE live=yes"
 printf 'Group C Bash: %s checks passed\n' "$count"
 python3 "$BASE/tests/test-group-c-archive.py" || exit 1
 if command -v php >/dev/null; then

@@ -14,16 +14,14 @@ if mode == 'queue':
     }
 elif mode == 'ses' and len(values) == 4:
     access, secret, region, rate = values
-    if not access or not secret or not region.isascii() or not rate.isdecimal():
+    if not access or not secret:
         sys.exit(2)
+    query = ('region=' + quote(region, safe='') + '&') if region else ''
     obj = {'mailer_dsn': 'mautic+ses+api://' + quote(access, safe='') + ':' +
-           quote(secret, safe='') + '@default?region=' + quote(region, safe='') +
-           '&ratelimit=' + rate + '&batchmultiplier=10&connect_timeout=5&timeout=60'}
-elif mode == 'sns' and len(values) == 1:
-    arn = values[0]
-    if not arn.startswith('arn:aws:sns:') or len(arn) > 400:
-        sys.exit(2)
-    obj = {'amazon_ses_sns_topic_arns': [arn]}
+           quote(secret, safe='') + '@default?' + query +
+           'ratelimit=' + quote(rate, safe='') + '&batchmultiplier=10&connect_timeout=5&timeout=60'}
+elif mode == 'sns' and len(values) == 1 and values[0]:
+    obj = {'amazon_ses_sns_topic_arns': values}
 else:
     sys.exit(2)
 print(json.dumps(obj, separators=(',', ':')))
