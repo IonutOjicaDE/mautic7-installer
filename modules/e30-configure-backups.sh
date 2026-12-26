@@ -1,7 +1,35 @@
 #!/bin/bash
-source "$(dirname -- "${BASH_SOURCE[0]}")/../lib/module.sh" || exit 1
-source "$MI_LIB_DIR/group-e.sh" || exit 1
-check() { mi_e_paths && mi_e_services && mi_e_backup_check; }
-apply() { mi_e_paths && mi_e_services && mi_e_backup_apply; }
-verify() { mi_e_paths && mi_e_services || return 20; mi_e_backup_verify; }
-mi_module_main e30 "$@"
+
+install -d -m 0700 /var/backups/mautic
+printf '%s\n' "$MAUTIC_VERSION" > /etc/mautic-installer/backup-version
+install -m 0755 "$module_dir/e31-run-backup.sh" /usr/local/lib/mautic-installer/run-backup.sh
+
+cat > /etc/systemd/system/mautic-backup.service <<UNIT
+[Unit]
+Description=Back up Mautic after draining the Messenger queues
+After=nginx.service mariadb.service php$PHP_VERSION-fpm.service
+Requires=mariadb.service
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/local/lib/mautic-installer/run-backup.sh backup
+ExecStopPost=/usr/local/lib/mautic-installer/run-backup.sh recover
+TimeoutStartSec=45min
+TimeoutStopSec=5min
+UNIT
+
+cat > /etc/systemd/system/mautic-backup.timer <<'UNIT'
+[Unit]
+Description=Schedule the daily Mautic backup
+
+[Timer]
+OnCalendar=*-*-* 01:10:00
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable --now mautic-backup.timer
